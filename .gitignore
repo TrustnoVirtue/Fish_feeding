@@ -43,3 +43,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Firebase secrets — never commit (Android-only build uses local file)
+android/app/google-services.json
+**/GoogleService-Info.plist
+**/firebase_options.dart
+*.jks
+key.properties

@@ -1,6 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'controllers/feeding_timer_controller.dart';
+import 'models/cloud_models.dart';
+import 'services/feeding_intelligence.dart';
+import 'services/rtdb_service.dart';
 
 class FeedingTimerPage extends StatefulWidget {
   const FeedingTimerPage({super.key});
@@ -11,8 +15,11 @@ class FeedingTimerPage extends StatefulWidget {
 
 class _FeedingTimerPageState extends State<FeedingTimerPage> {
   final FeedingTimerController _controller = FeedingTimerController();
+  final RtdbService _rtdb = RtdbService();
   bool _isLoading = true;
   String? _loadError;
+
+  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
   @override
   void initState() {
@@ -37,18 +44,59 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
     });
   }
 
+  Future<({double? tempC, double? rate})> _tempAndRate() async {
+    final uid = _uid;
+    if (uid == null) return (tempC: null, rate: null);
+    try {
+      final snap = await _rtdb.tempCurrent(uid).get();
+      final v = snap.value;
+      TemperatureReading? current;
+      if (v is Map) {
+        current = TemperatureReading.fromMap(
+          Map<dynamic, dynamic>.from(v),
+        );
+      }
+      final history = await _rtdb.recentTemperatures(uid, limit: 6);
+      return (
+        tempC: current?.valueC,
+        rate: RtdbService.ratePerHour(history),
+      );
+    } catch (_) {
+      return (tempC: null, rate: null);
+    }
+  }
+
   Future<void> pickTime() async {
+    final uid = _uid;
+    if (uid == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in first.')),
+      );
+      return;
+    }
     final TimeOfDay? picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.now(),
     );
 
+    if (!mounted) return;
     if (picked != null) {
+      final formatted = picked.format(context);
+      String cloudStatus = 'local only';
       try {
-        await _controller.addScheduleWithHistory(
+        final schedule = await _controller.addScheduleWithHistory(
           time: picked,
-          historyEntry: 'saved feeding time: ${picked.format(context)}',
+          historyEntry: 'saved feeding time: $formatted',
         );
+        // Firebase is source of truth: mirror and store key for delete sync.
+        try {
+          final key = await _rtdb.mirrorSchedule(uid: uid, time: picked);
+          await _controller.attachCloudKey(schedule, key);
+          cloudStatus = 'synced to Firebase';
+        } catch (_) {
+          cloudStatus = 'saved locally, cloud sync failed';
+        }
         await _loadSavedData();
 
         if (!mounted) {
@@ -57,9 +105,7 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Saved feeding time ${picked.format(context)} to local history.',
-            ),
+            content: Text('Saved $formatted ($cloudStatus).'),
           ),
         );
       } catch (error) {
@@ -75,38 +121,109 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
   }
 
   Future<void> removeSchedule(int index) async {
-    await _controller.removeScheduleAt(index);
-    if (mounted) {
-      setState(() {});
+    final uid = _uid;
+    final schedule = _controller.schedules[index];
+    try {
+      await _controller.removeScheduleAt(index);
+      // Keep cloud in sync so ESP32 stops triggering orphans.
+      if (uid != null && schedule.cloudKey != null) {
+        try {
+          await _rtdb.deleteSchedule(uid: uid, cloudKey: schedule.cloudKey!);
+        } catch (_) {}
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
     }
   }
 
   Future<void> clearAllSchedules() async {
-    await _controller.clearSchedules();
-    if (mounted) {
-      setState(() {});
+    final uid = _uid;
+    try {
+      await _controller.clearSchedules();
+      if (uid != null) {
+        try {
+          await _rtdb.clearSchedules(uid: uid);
+        } catch (_) {}
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Clear failed: $e')));
     }
   }
 
   void startCustomWatcher() {
+    final uid = _uid;
+    if (uid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in first.')),
+      );
+      return;
+    }
     _controller.startScheduleWatcher(
       (schedule, message) => _handleFeedTriggered(
         message,
-        'saved schedule: ${schedule.time.format(context)}',
+        'schedule ${schedule.time.hour.toString().padLeft(2, '0')}:${schedule.time.minute.toString().padLeft(2, '0')}',
       ),
     );
     setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Schedule watcher active.')),
+    );
   }
 
   Future<void> _handleFeedTriggered(String message, String source) async {
-    await _controller.recordFeedEvent(source);
-    if (mounted) {
+    final uid = _uid;
+    if (uid == null) return;
+    // ML gate also applies to scheduled feeds (thesis objective 2).
+    final temp = await _tempAndRate();
+    final decision = FeedingIntelligence.evaluate(
+      temp.tempC,
+      deltaPerHour: temp.rate,
+    );
+    if (!decision.shouldFeed) {
+      try {
+        await _rtdb.pushAlert(
+          uid: uid,
+          type: decision.alertType ?? 'feed_skipped',
+          message: 'Scheduled feed skipped: ${decision.reason}',
+        );
+      } catch (_) {}
+      if (!mounted) return;
       setState(() {});
+      await showFeedAlert('Skipped: ${decision.reason}');
+      return;
     }
-    await showFeedAlert(message);
+
+    await _controller.recordFeedEvent(
+      '$source (${decision.reason})',
+      portion: decision.portion,
+    );
+    try {
+      await _rtdb.mirrorLog(
+        uid: uid,
+        source: source,
+        portion: decision.portion,
+      );
+      await _rtdb.sendFeedCommand(
+        uid: uid,
+        portion: decision.portion,
+        requestedBy: 'schedule',
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {});
+    await showFeedAlert('$message Portion: ${decision.portion}');
   }
 
   Future<void> showFeedAlert(String message) {
+    if (!mounted) return Future.value();
     return showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -130,6 +247,7 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final uid = _uid;
     return Scaffold(
       backgroundColor: const Color(0xFFEAF3F8),
       appBar: AppBar(
@@ -141,7 +259,7 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : Column(
-              children: [
+                children: [
                   if (_loadError != null) ...[
                     Container(
                       width: double.infinity,
@@ -154,6 +272,39 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
                       ),
                     ),
                   ],
+                  if (uid == null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      color: const Color(0xFFFFE5E5),
+                      child: const Text(
+                        'Please sign in to sync schedules with Firebase.',
+                        style: TextStyle(color: Colors.red),
+                      ),
+                    )
+                  else
+                    StreamBuilder<TemperatureReading?>(
+                      stream: _rtdb.temperatureStream(uid),
+                      builder: (context, snap) {
+                        final decision = FeedingIntelligence.evaluate(
+                          snap.data?.valueC,
+                        );
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          color: Colors.white,
+                          child: Text(
+                            'ML suggestion: ${decision.reason}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.blueGrey,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   const Divider(height: 30),
                   const Text(
                     'Custom Feeding Schedule',
@@ -167,8 +318,14 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
                   ),
                   const SizedBox(height: 10),
                   ElevatedButton(
-                    onPressed: startCustomWatcher,
-                    child: const Text('Activate Schedule'),
+                    onPressed: _controller.isWatching
+                        ? null
+                        : startCustomWatcher,
+                    child: Text(
+                      _controller.isWatching
+                          ? 'Schedule Active'
+                          : 'Activate Schedule',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   if (_controller.schedules.isNotEmpty)
@@ -184,6 +341,12 @@ class _FeedingTimerPageState extends State<FeedingTimerPage> {
                           return ListTile(
                             leading: const Icon(Icons.schedule),
                             title: Text(schedule.time.format(context)),
+                            subtitle: schedule.cloudKey == null
+                                ? const Text(
+                                    'local only',
+                                    style: TextStyle(fontSize: 12),
+                                  )
+                                : null,
                             trailing: IconButton(
                               icon: const Icon(Icons.delete, color: Colors.red),
                               onPressed: () => removeSchedule(entry.key),

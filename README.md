@@ -116,3 +116,35 @@ POST /users/UID/sensors/temperature/history.json
 Turn OFF app "Simulate sensor" once ESP32 pushes. History enables thesis
 evaluation: portion accuracy (logs.portion), temp reliability (staleness %),
 remote access (two phones same login sync <2s).
+
+## Things to buy / to get
+
+### Sensors (ESP32)
+
+| Qty | Item | Notes |
+|---|---|---|
+| 1 | **DS18B20** — waterproof temp sensor (OneWire) | 3-wire, 4.7kΩ pullup to 3.3V, GPIO4. Thesis upgrade from NTC; ±0.5°C, -55–125°C. Library: `DallasTemperature`. |
+| 1 | **SEN0189 / TSW-10** — turbidity level sensor | Analog 0–4.5V → **voltage divider 10k+10k → GPIO35** (ESP32 ADC 3.3V). Curve: `NTU = -1120.4*V²+5742*V-4352`. Calibrate with distilled vs formazin. |
+| 1 | **pH-4502C** board + **BNC pH probe** (E-201-C) | Analog Po → GPIO34 (0–3.0V direct, no divider). 5V supply. 2-point calibration with buffers 6.86/4.00, store `k,b` in NVS. Upgradable to Atlas Scientific I2C if budget allows. |
+
+**Shared:** 5V 2A supply (ESP32 VIN + sensors), common GND, 100nF cap per analog line, `analogSetAttenuation(ADC_11db)` + median 15 samples. Optional `ADS1115` I2C ADC for lab accuracy.
+
+Wiring reminder:
+```
+DS18B20 DQ → GPIO4 (OneWire)  VCC→3.3V  GND→GND
+pH-4502C Po → GPIO34  V+→5V  G→GND
+SEN0189 A → [10k+10k divider] → GPIO35  V→5V  G→GND
+```
+
+### Auto feeding — pick one (IDK yet)
+
+| Option | Mechanism | Driver |
+|---|---|---|
+| **A. Servo + hopper flap (recommended)** | **SG90 / MG90S** servo rotates 0→90° flap, gravity drops pellets from 3D-printed hopper (500ml bottle + chute) | `ESP32Servo` on `GPIO13` PWM. `portion 1.0 = ~2s open (~2g/40 pellets), 0.6 = 1.2s`. `servo.attach/detach` after close to avoid jitter; power servo from 5V, not 3.3V rail. |
+| **B. Commercial auto-feeder hacked** | E.g., Eheim feeder trigger pin hijacked via relay on `GPIO26` | Relay pulse = feed; less thesis novelty but least build time. |
+
+Settled choice will be marked here once decided; both use same Firebase command `users/{uid}/feeder/command {action:feedNow, portion}` → ESP32 `GET` every 5s → dispense → `DELETE`.
+
+### Still to wire overall
+- ESP32-WROOM-32 (or S3) + breadboard / PCB + waterproof enclosure
+- 5V buck + wiring + 3D-printed hopper/flap (if option A)

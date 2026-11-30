@@ -11,15 +11,19 @@ import 'models/cloud_models.dart';
 import 'models/dashboard_models.dart';
 import 'repositories/feeding_repository.dart';
 import 'services/auth_service.dart';
+import 'settings_page.dart';
 import 'services/feeding_intelligence.dart';
+import 'services/local_ai_service.dart';
 import 'services/mock_sensor_service.dart';
 import 'services/rtdb_service.dart';
+import 'summary_dialog.dart';
 import 'water_status.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp();
+    await LocalAiService.initialize();
   } catch (e) {
     runApp(FirebaseErrorApp(error: e.toString()));
     return;
@@ -472,6 +476,24 @@ class _FishTankPageState extends State<FishTankPage> {
           ]),
         ]),
         actions: [
+          IconButton(
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const SettingsPage(),
+                ),
+              );
+            },
+            style: IconButton.styleFrom(
+              backgroundColor: AppTheme.notWhite,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.settings_outlined,
+                color: AppTheme.darkerText, size: 20),
+          ),
           if (_uid != null)
             StreamBuilder<int>(
               stream: _rtdb.unseenAlertCount(_uid!),
@@ -507,10 +529,23 @@ class _FishTankPageState extends State<FishTankPage> {
             ),
             offset: const Offset(0, 8),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            onSelected: (v) async { if (v == 'logout') { _mock.stop(); await _auth.signOut(); } },
+            onSelected: (v) async {
+              if (v == 'logout') {
+                _mock.stop();
+                await _auth.signOut();
+              } else if (v == 'settings' && mounted) {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsPage(),
+                  ),
+                );
+              }
+            },
             itemBuilder: (c) => [
               PopupMenuItem(enabled: false, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(user?.email ?? 'Anonymous', style: AppTheme.body2.copyWith(fontWeight: FontWeight.w600)), Text(user?.uid.substring(0, 6) ?? '', style: AppTheme.caption.copyWith(fontSize: 11))])),
               const PopupMenuDivider(),
+              const PopupMenuItem(value: 'settings', child: Row(children: [Icon(Icons.settings_outlined, size: 18), SizedBox(width: 8), Text('Settings')])),
               const PopupMenuItem(value: 'logout', child: Row(children: [Icon(Icons.logout_rounded, size: 18), SizedBox(width: 8), Text('Sign out')])),
             ],
           ),
@@ -540,6 +575,30 @@ class _FishTankPageState extends State<FishTankPage> {
                   ),
                   const SizedBox(height: 14),
                   DashboardCard(data: feedNowCard, onActionPressed: _recordManualFeed),
+                  const SizedBox(height: 14),
+                  DashboardCard(
+                    data: const DashboardCardData(
+                      title: 'AI Summary',
+                      icon: Icons.auto_awesome_rounded,
+                      content: 'Summarize all tank data on device',
+                      cardType: TankCardType.action,
+                    ),
+                    actionLabel: 'Generate summary',
+                    onActionPressed: () async {
+                      final uid = _uid;
+                      if (uid == null) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please sign in first.')),
+                        );
+                        return;
+                      }
+                      await showDialog<void>(
+                        context: context,
+                        builder: (_) => SummaryDialog(uid: uid),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 14),
                   if (_uid == null)
                     AppCard(color: const Color(0xFFFFF8E1), padding: const EdgeInsets.all(14), child: Row(children: [Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.lock_outline_rounded, size: 18, color: Color(0xFFEF6C00))), const SizedBox(width: 12), const Expanded(child: Text('Sign in to view live sensor data', style: AppTheme.body2))]))
@@ -606,10 +665,17 @@ class _FishTankPageState extends State<FishTankPage> {
 }
 
 class DashboardCard extends StatelessWidget {
-  const DashboardCard({super.key, required this.data, this.onTap, this.onActionPressed});
+  const DashboardCard({
+    super.key,
+    required this.data,
+    this.onTap,
+    this.onActionPressed,
+    this.actionLabel = 'Feed Now',
+  });
   final DashboardCardData data;
   final VoidCallback? onTap;
   final VoidCallback? onActionPressed;
+  final String actionLabel;
   @override
   Widget build(BuildContext context) {
     final isAction = data.cardType == TankCardType.action;
@@ -630,7 +696,7 @@ class DashboardCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: onActionPressed,
                   icon: const Icon(Icons.restaurant_rounded, size: 18),
-                  label: const Text('Feed Now'),
+                  label: Text(actionLabel),
                   style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 ),
               ),

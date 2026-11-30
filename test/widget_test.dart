@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thesis_app_fish/main.dart';
 import 'package:thesis_app_fish/models/dashboard_models.dart';
+import 'package:thesis_app_fish/settings_page.dart';
 import 'package:flutter/material.dart';
 
 void main() {
@@ -21,7 +22,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Fish Feeding Timer'), findsOneWidget);
+    expect(find.text('FISH FEEDING TIMER'), findsOneWidget);
     expect(find.text('2 saved schedules'), findsOneWidget);
   });
 
@@ -42,8 +43,39 @@ void main() {
       ),
     );
 
-    expect(find.text('Feed Fish'), findsOneWidget);
+    expect(find.text('FEED FISH'), findsOneWidget);
     expect(find.text('Feed Now'), findsOneWidget);
+  });
+
+  testWidgets('renders a custom action label', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DashboardCard(
+            data: const DashboardCardData(
+              title: 'AI Summary',
+              icon: Icons.auto_awesome,
+              content: 'Summarize all tank data',
+              cardType: TankCardType.action,
+            ),
+            actionLabel: 'Generate summary',
+            onActionPressed: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('AI SUMMARY'), findsOneWidget);
+    expect(find.text('Generate summary'), findsOneWidget);
+  });
+
+  testWidgets('settings page shows the Qwen model section', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+
+    expect(find.text('Settings'), findsWidgets);
+    expect(find.text('Qwen3 0.6B'), findsOneWidget);
   });
 
   testWidgets('renders water preview', (WidgetTester tester) async {

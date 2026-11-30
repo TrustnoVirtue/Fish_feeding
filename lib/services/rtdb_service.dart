@@ -5,6 +5,36 @@ import 'package:flutter/material.dart';
 
 import '../models/cloud_models.dart';
 
+class RtdbPaths {
+  const RtdbPaths._();
+
+  static String _owner(String uid) {
+    if (uid.isEmpty ||
+        uid.contains('/') ||
+        uid.contains('\\') ||
+        uid.contains('..')) {
+      throw ArgumentError.value(uid, 'uid', 'Invalid Firebase Auth UID');
+    }
+    return 'users/$uid';
+  }
+
+  static String user(String uid) => _owner(uid);
+
+  static String temperatureCurrent(String uid) =>
+      '${_owner(uid)}/sensors/temperature/current';
+
+  static String temperatureHistory(String uid) =>
+      '${_owner(uid)}/sensors/temperature/history';
+
+  static String schedules(String uid) => '${_owner(uid)}/feeder/schedules';
+
+  static String logs(String uid) => '${_owner(uid)}/feeder/logs';
+
+  static String command(String uid) => '${_owner(uid)}/feeder/command';
+
+  static String alerts(String uid) => '${_owner(uid)}/alerts';
+}
+
 /// Central access to Firebase Realtime Database for AquaSmart.
 ///
 /// Android-only thesis build. Firebase RTDB is the SOURCE OF TRUTH;
@@ -23,16 +53,15 @@ class RtdbService {
 
   final FirebaseDatabase _db;
 
-  DatabaseReference _user(String uid) => _db.ref('users/$uid');
   DatabaseReference tempCurrent(String uid) =>
-      _user(uid).child('sensors/temperature/current');
+      _db.ref(RtdbPaths.temperatureCurrent(uid));
   DatabaseReference tempHistory(String uid) =>
-      _user(uid).child('sensors/temperature/history');
+      _db.ref(RtdbPaths.temperatureHistory(uid));
   DatabaseReference schedules(String uid) =>
-      _user(uid).child('feeder/schedules');
-  DatabaseReference logs(String uid) => _user(uid).child('feeder/logs');
-  DatabaseReference command(String uid) => _user(uid).child('feeder/command');
-  DatabaseReference alerts(String uid) => _user(uid).child('alerts');
+      _db.ref(RtdbPaths.schedules(uid));
+  DatabaseReference logs(String uid) => _db.ref(RtdbPaths.logs(uid));
+  DatabaseReference command(String uid) => _db.ref(RtdbPaths.command(uid));
+  DatabaseReference alerts(String uid) => _db.ref(RtdbPaths.alerts(uid));
 
   // ---------- Streams ----------
 
@@ -101,6 +130,52 @@ class RtdbService {
         last.updatedAt.difference(first.updatedAt).inSeconds / 3600.0;
     if (hours <= 0) return null;
     return (last.valueC - first.valueC) / hours;
+  }
+
+  Future<List<CloudFeedLog>> recentFeedLogs(String uid, {int limit = 300}) async {
+    final snap = await logs(uid).limitToLast(limit).get();
+    final v = snap.value;
+    if (v is! Map) return <CloudFeedLog>[];
+    final out = <CloudFeedLog>[];
+    for (final value in v.values) {
+      if (value is Map) {
+        final log = CloudFeedLog.fromMap(Map<dynamic, dynamic>.from(value));
+        if (log != null) out.add(log);
+      }
+    }
+    out.sort((a, b) => b.fedAt.compareTo(a.fedAt));
+    return out;
+  }
+
+  Future<List<CloudSchedule>> recentSchedules(String uid) async {
+    final snap = await schedules(uid).get();
+    final v = snap.value;
+    if (v is! Map) return <CloudSchedule>[];
+    final out = <CloudSchedule>[];
+    for (final value in v.values) {
+      if (value is Map) {
+        final schedule =
+            CloudSchedule.fromMap(Map<dynamic, dynamic>.from(value));
+        if (schedule != null) out.add(schedule);
+      }
+    }
+    return out;
+  }
+
+  Future<List<AlertItem>> recentAlerts(String uid, {int limit = 100}) async {
+    final snap = await alerts(uid).limitToLast(limit).get();
+    final v = snap.value;
+    if (v is! Map) return <AlertItem>[];
+    final out = <AlertItem>[];
+    v.forEach((key, value) {
+      if (value is Map) {
+        final item =
+            AlertItem.fromEntry('$key', Map<dynamic, dynamic>.from(value));
+        if (item != null) out.add(item);
+      }
+    });
+    out.sort((a, b) => b.at.compareTo(a.at));
+    return out;
   }
 
   // ---------- Writes (app -> cloud, errors propagate) ----------

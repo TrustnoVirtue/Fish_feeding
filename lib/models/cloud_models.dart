@@ -1,16 +1,33 @@
-/// Cloud models mirroring the FROZEN RTDB schema (see rtdb_schema.dart).
+/// Cloud models mirroring the RTDB schema (see rtdb_schema.dart).
 /// Single tank per user. RTDB timestamps are millis-epoch INT.
-class TemperatureReading {
-  const TemperatureReading({
-    required this.valueC,
-    required this.updatedAt,
-  });
+library;
 
-  final double valueC;
+/// Water sensors the app displays.
+enum SensorKind {
+  temperature('temperature', 'Temperature', '°C', 1),
+  ph('pH', 'pH', '', 2),
+  turbidity('turbidity', 'Turbidity', 'NTU', 1);
+
+  const SensorKind(this.pathSegment, this.label, this.unit, this.decimals);
+
+  /// Exact RTDB key under `sensors/` (pH keeps its capital H).
+  final String pathSegment;
+  final String label;
+  final String unit;
+  final int decimals;
+
+  String format(double value) => value.toStringAsFixed(decimals);
+}
+
+/// One `{value, updatedAt}` reading from `sensors/{kind}/current`.
+class SensorReading {
+  const SensorReading({required this.value, required this.updatedAt});
+
+  final double value;
   final DateTime updatedAt;
 
   /// Returns null on invalid data instead of NaN/fake timestamps.
-  static TemperatureReading? fromMap(Map<dynamic, dynamic> map) {
+  static SensorReading? fromMap(Map<dynamic, dynamic> map) {
     final rawValue = map['value'];
     double? value;
     if (rawValue is num) {
@@ -18,7 +35,7 @@ class TemperatureReading {
     } else {
       value = double.tryParse('$rawValue');
     }
-    if (value == null || value.isNaN) return null;
+    if (value == null || value.isNaN || value.isInfinite) return null;
 
     final rawTs = map['updatedAt'] ?? map['at'];
     DateTime? ts;
@@ -28,11 +45,11 @@ class TemperatureReading {
       ts = DateTime.tryParse(rawTs);
     }
     if (ts == null) return null;
-    return TemperatureReading(valueC: value, updatedAt: ts);
+    return SensorReading(value: value, updatedAt: ts);
   }
 
   Map<String, Object?> toMap() => <String, Object?>{
-        'value': valueC,
+        'value': value,
         'updatedAt': updatedAt.millisecondsSinceEpoch,
       };
 
@@ -78,7 +95,7 @@ class AlertItem {
 }
 
 /// Typed schedule row (`feeder/schedules/{pushId}`).
-/// `fedAt`-style millis for `createdAt`; portion is fraction 0.0-1.0.
+/// Retained for the ESP32 feeder contract; the app UI is sensors-only.
 class CloudSchedule {
   const CloudSchedule({
     required this.hour,

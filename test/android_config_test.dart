@@ -3,19 +3,43 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('WorkManager foreground service declares dataSync type', () {
-    final manifest =
-        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+  String manifest() =>
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
 
-    expect(manifest, contains('android.permission.FOREGROUND_SERVICE'));
+  test('foreground service declares dataSync type', () {
+    final xml = manifest();
+
+    expect(xml, contains('android.permission.FOREGROUND_SERVICE'));
+    expect(xml, contains('android.permission.FOREGROUND_SERVICE_DATA_SYNC'));
     expect(
-      manifest,
-      contains('android.permission.FOREGROUND_SERVICE_DATA_SYNC'),
+      xml,
+      contains(
+        'android:name="androidx.work.impl.foreground.SystemForegroundService"',
+      ),
     );
-    expect(
-      manifest,
-      contains('android:name="androidx.work.impl.foreground.SystemForegroundService"'),
-    );
-    expect(manifest, contains('android:foregroundServiceType="dataSync"'));
+    expect(xml, contains('android:foregroundServiceType="dataSync"'));
+  });
+
+  test('notifications and app label are configured', () {
+    final xml = manifest();
+
+    expect(xml, contains('android.permission.POST_NOTIFICATIONS'));
+    expect(xml, contains('android:label="AquaSmart"'));
+  });
+
+  test('notification icon exists', () {
+    final icon =
+        File('android/app/src/main/res/drawable/ic_stat_aqua.xml');
+    expect(icon.existsSync(), isTrue);
+    expect(icon.readAsStringSync(), contains('<vector'));
+  });
+
+  test('local notifications desugaring is enabled', () {
+    final gradle =
+        File('android/app/build.gradle.kts').readAsStringSync();
+
+    expect(gradle, contains('isCoreLibraryDesugaringEnabled = true'));
+    expect(gradle, contains('desugar_jdk_libs'));
+    expect(gradle, contains('compileSdk = 37'));
   });
 }

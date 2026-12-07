@@ -8,6 +8,7 @@ class LocalAiService {
       'Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm';
   static bool initialized = false;
   static String? initError;
+  static Future<void>? _initializing;
 
   static final _variant = LiteRtLmModels.qwen3_0_6b.dynamicInt4;
 
@@ -24,9 +25,18 @@ class LocalAiService {
         inferenceEngines: const [LiteRtLmEngine()],
       );
       initialized = true;
+      initError = null;
     } catch (error) {
       initError = error.toString();
     }
+  }
+
+  /// Initializes the on-device runtime once, on first use (not at startup).
+  static Future<void> ensureInitialized() {
+    if (initialized) return Future<void>.value();
+    return _initializing ??= initialize().whenComplete(() {
+      _initializing = null;
+    });
   }
 
   Future<bool> isModelInstalled() =>

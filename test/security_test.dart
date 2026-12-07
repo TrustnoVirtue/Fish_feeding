@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thesis_app_fish/models/cloud_models.dart';
-import 'package:thesis_app_fish/services/feeding_intelligence.dart';
 import 'package:thesis_app_fish/services/rtdb_service.dart';
+import 'package:thesis_app_fish/services/tank_status.dart';
 
 List<File> _dartFiles(String directory) => Directory(directory)
     .listSync(recursive: true)
@@ -50,8 +50,11 @@ void main() {
     const uid = 'ownerUid123';
     final paths = <String, String>{
       'user': RtdbPaths.user(uid),
-      'temperatureCurrent': RtdbPaths.temperatureCurrent(uid),
-      'temperatureHistory': RtdbPaths.temperatureHistory(uid),
+      'temperature': RtdbPaths.sensorCurrent(uid, SensorKind.temperature),
+      'temperatureHistory':
+          RtdbPaths.sensorHistory(uid, SensorKind.temperature),
+      'ph': RtdbPaths.phCurrent(uid),
+      'turbidity': RtdbPaths.turbidityCurrent(uid),
       'schedules': RtdbPaths.schedules(uid),
       'logs': RtdbPaths.logs(uid),
       'command': RtdbPaths.command(uid),
@@ -65,11 +68,21 @@ void main() {
       });
     });
 
+    test('pH path keeps the ESP32 contract casing', () {
+      expect(RtdbPaths.phCurrent(uid), 'users/$uid/sensors/pH/current');
+      expect(
+        RtdbPaths.turbidityCurrent(uid),
+        'users/$uid/sensors/turbidity/current',
+      );
+    });
+
     test('invalid UIDs cannot escape the user node', () {
       final builders = <String Function(String)>[
         RtdbPaths.user,
-        RtdbPaths.temperatureCurrent,
-        RtdbPaths.temperatureHistory,
+        (uid) => RtdbPaths.sensorCurrent(uid, SensorKind.temperature),
+        (uid) => RtdbPaths.sensorHistory(uid, SensorKind.temperature),
+        RtdbPaths.phCurrent,
+        RtdbPaths.turbidityCurrent,
         RtdbPaths.schedules,
         RtdbPaths.logs,
         RtdbPaths.command,
@@ -99,20 +112,27 @@ void main() {
   });
 
   group('untrusted payloads are rejected', () {
-    test('temperature parser rejects malformed values', () {
+    test('sensor parser rejects malformed values', () {
       expect(
-        TemperatureReading.fromMap({'value': 'bad', 'updatedAt': millis}),
+        SensorReading.fromMap({'value': 'bad', 'updatedAt': millis}),
         isNull,
       );
       expect(
-        TemperatureReading.fromMap({'value': double.nan, 'updatedAt': millis}),
+        SensorReading.fromMap({'value': double.nan, 'updatedAt': millis}),
         isNull,
       );
-      expect(TemperatureReading.fromMap({'value': 25.0}), isNull);
+      expect(SensorReading.fromMap({'value': 25.0}), isNull);
       expect(
-        TemperatureReading.fromMap({'value': 25.0, 'updatedAt': 'yesterday'}),
+        SensorReading.fromMap({'value': 25.0, 'updatedAt': 'yesterday'}),
         isNull,
       );
+
+      final parsed = SensorReading.fromMap({
+        'value': '27.3',
+        'updatedAt': millis,
+      });
+      expect(parsed, isNotNull);
+      expect(parsed!.value, 27.3);
     });
 
     test('alert parser rejects empty messages and defaults to unseen', () {
@@ -123,8 +143,8 @@ void main() {
       expect(AlertItem.fromEntry('k', {'message': 'orphan'}), isNull);
       final alert = AlertItem.fromEntry('k', {
         'at': millis,
-        'message': 'Feed skipped',
-        'type': 'feed_skipped',
+        'message': 'Tank warning',
+        'type': 'info',
       });
       expect(alert, isNotNull);
       expect(alert!.seen, isFalse);
@@ -145,39 +165,55 @@ void main() {
         isNull,
       );
     });
+
+    test('dormant feeder models still round-trip millis', () {
+      final schedule = CloudSchedule(
+        hour: 7,
+        minute: 30,
+        portion: 0.6,
+        enabled: true,
+        createdBy: 'app',
+        createdAt: DateTime.fromMillisecondsSinceEpoch(millis),
+      );
+      final scheduleMap = schedule.toMap();
+      expect(scheduleMap['createdAt'], isA<int>());
+      expect(
+        CloudSchedule.fromMap(Map<dynamic, dynamic>.from(scheduleMap))?.hour,
+        7,
+      );
+
+      final log = CloudFeedLog(
+        fedAt: DateTime.fromMillisecondsSinceEpoch(millis),
+        source: 'manual',
+        portion: 1.0,
+      );
+      expect(log.toMap()['fedAt'], isA<int>());
+      expect(
+        CloudFeedLog.fromMap({
+          'fedAt': log.fedAt.toIso8601String(),
+          'source': 'schedule',
+          'portion': 0.6,
+        })?.portion,
+        0.6,
+      );
+    });
   });
 
-  group('feeding decisions stay within safe bounds', () {
-    test('portion is always a fraction from 0 to 1', () {
-      for (final temp in [
-        -100.0,
-        0.0,
-        19.9,
-        22.0,
-        23.0,
-        26.0,
-        29.0,
-        31.0,
-        33.0,
-        100.0,
-        double.nan,
-      ]) {
-        for (final rate in [null, -10.0, 0.0, 3.0]) {
-          final decision = FeedingIntelligence.evaluate(
-            temp,
-            deltaPerHour: rate,
-          );
-          expect(decision.portion, inInclusiveRange(0.0, 1.0));
-        }
-      }
-    });
-
-    test('critical temperatures never dispense food', () {
-      for (final temp in [-50.0, 19.9, 32.1, 99.0]) {
+  group('tank thresholds stay bounded', () {
+    test('extreme and non-finite values never read as healthy', () {
+      final now = DateTime(2026, 1, 1, 12);
+      for (final value in [-100.0, 0.0, 100.0, double.nan, double.infinity]) {
+        final reading = SensorReading(value: value, updatedAt: now);
+        final status = TankStatusEvaluator.evaluate(
+          temperature: reading,
+          ph: reading,
+          turbidity: reading,
+          now: now,
+        );
         expect(
-          FeedingIntelligence.evaluate(temp).shouldFeed,
-          isFalse,
-          reason: '$temp C',
+          status.level,
+          isNot(StatusLevel.good),
+          reason: '$value',
         );
       }
     });

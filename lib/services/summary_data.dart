@@ -1,71 +1,49 @@
 import '../models/cloud_models.dart';
-import '../repositories/feeding_repository.dart';
 import 'rtdb_service.dart';
 import 'summary_snapshot.dart';
 
+/// Collects the live sensor data used by the AI orb and AI notifications.
 class SummaryDataCollector {
-  SummaryDataCollector({RtdbService? rtdb, FeedingRepository? repository})
-      : _rtdb = rtdb ?? RtdbService(),
-        _repository = repository ?? FeedingRepository();
+  SummaryDataCollector({RtdbService? rtdb}) : _rtdb = rtdb ?? RtdbService();
 
   final RtdbService _rtdb;
-  final FeedingRepository _repository;
 
   Future<SummarySnapshot> collect(String uid) async {
-    final now = DateTime.now();
-    List<TemperatureReading> temperatures;
-    try {
-      temperatures = await _rtdb.recentTemperatures(uid, limit: 500);
-    } catch (_) {
-      temperatures = <TemperatureReading>[];
+    final history = await _read(
+          () => _rtdb.recentTemperatures(uid, limit: 500),
+        ) ??
+        const <SensorReading>[];
+    final currentTemp = await _read(
+      () => _rtdb.currentSensor(uid, SensorKind.temperature),
+    );
+    final ph = await _read(
+      () => _rtdb.currentSensor(uid, SensorKind.ph),
+    );
+    final turbidity = await _read(
+      () => _rtdb.currentSensor(uid, SensorKind.turbidity),
+    );
+
+    final temperatures = [...history];
+    if (currentTemp != null &&
+        (temperatures.isEmpty ||
+            currentTemp.updatedAt.isAfter(temperatures.last.updatedAt))) {
+      temperatures.add(currentTemp);
     }
-    final feeds = await _feeds(uid);
-    final schedules = await _schedules(uid, now);
-    final alerts = await _alerts(uid);
 
     return SummarySnapshot.build(
       temperatures: temperatures,
-      feeds: feeds,
-      schedules: schedules,
-      alerts: alerts,
+      ph: ph,
+      turbidity: turbidity,
       ratePerHour: RtdbService.ratePerHour(temperatures),
-      now: now,
+      now: DateTime.now(),
     );
   }
 
-  Future<List<CloudFeedLog>> _feeds(String uid) async {
+  Future<T?> _read<T>(Future<T> Function() read) async {
     try {
-      final cloud = await _rtdb.recentFeedLogs(uid, limit: 300);
-      if (cloud.isNotEmpty) return cloud;
-    } catch (_) {}
-    try {
-      return (await _repository.getRecentFeedLogs(limit: 200))
-          .map(feedLogFromLocal)
-          .toList();
+      return await read();
     } catch (_) {
-      return <CloudFeedLog>[];
-    }
-  }
-
-  Future<List<CloudSchedule>> _schedules(String uid, DateTime now) async {
-    try {
-      final cloud = await _rtdb.recentSchedules(uid);
-      if (cloud.isNotEmpty) return cloud;
-    } catch (_) {}
-    try {
-      return (await _repository.getSchedules())
-          .map((s) => scheduleFromLocal(s, now))
-          .toList();
-    } catch (_) {
-      return <CloudSchedule>[];
-    }
-  }
-
-  Future<List<AlertItem>> _alerts(String uid) async {
-    try {
-      return await _rtdb.recentAlerts(uid, limit: 100);
-    } catch (_) {
-      return <AlertItem>[];
+      return null;
     }
   }
 }

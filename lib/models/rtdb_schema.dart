@@ -1,25 +1,27 @@
-/// FROZEN schema for thesis chart (AquaSmart, Android-only).
+/// RTDB schema notes for the AquaSmart thesis build.
 ///
-/// Decisions locked:
-/// 1. Single tank per user: all paths under `users/{uid}/...`, one tank per
-///    owner. No `deviceId` (ESP32 + mock share the uid path).
+/// Decisions:
+/// 1. Single tank per owner: all paths under `users/{uid}/...` (one tank per
+///    Firebase user). The app signs in silently and anonymously; the ESP32
+///    uses the same UID (shown in Settings > Tank ID).
 /// 2. RTDB timestamps are millis-epoch INT everywhere
 ///    (`updatedAt`, `at`, `createdAt`, `requestedAt`, `fedAt`).
-///    SQLite keeps ISO-8601 TEXT for `fed_at` (offline mirror only).
-/// 3. Portion unit is FRACTION of normal (1.0 = 100%, 0.6 = reduced, 0.0 =
-///    skip). Stored in RTDB schedules/logs/command AND SQLite feed_logs.
-/// 4. pH / turbidity / quality are RESERVED (dashed on chart): UI shows N/A,
-///    schema stores only `sensors/temperature/*`. Extension point documented.
+/// 3. The app UI is sensors-only: temperature, pH and turbidity. Feeder and
+///    alert paths remain documented for the ESP32 contract but have no UI.
+/// 4. Sensor readings are `{value: DOUBLE, updatedAt: INT millis}` under
+///    `sensors/{temperature|pH|turbidity}/current`. Only temperature keeps a
+///    history list today.
 ///
-/// Retention (auto-trim, best-effort): history 500, logs 300, alerts 100,
-/// local feed_logs 200. Rules: `auth.uid == $uid`, region asia-southeast1.
+/// Retention (auto-trim, best-effort): temperature history 500, logs 300,
+/// alerts 100. Rules: `auth.uid == $uid`, region asia-southeast1.
 ///
 /// Canonical RTDB tree:
 /// ```
 /// users/{uid}/
 ///   sensors/temperature/current {value: DOUBLE °C, updatedAt: INT millis}
 ///   sensors/temperature/history/{pushId} {value: DOUBLE, at: INT millis}
-///   [reserved: sensors/pH/current, sensors/turbidity/current — not stored yet]
+///   sensors/pH/current {value: DOUBLE, updatedAt: INT millis}
+///   sensors/turbidity/current {value: DOUBLE NTU, updatedAt: INT millis}
 ///   feeder/schedules/{pushId} {hour: 0-23, minute: 0-59, portion: 0.0-1.0,
 ///     enabled: BOOL, createdBy: ENUM, createdAt: INT millis}
 ///   feeder/logs/{pushId} {fedAt: INT millis, source: ENUM, portion: 0.0-1.0}
@@ -29,7 +31,7 @@
 /// ```
 library;
 
-/// RTDB field names (keys) — single source to avoid drift.
+/// RTDB field names (keys) - single source to avoid drift.
 class RtdbFields {
   const RtdbFields._();
 
@@ -96,5 +98,4 @@ class Retention {
   static const tempHistory = 500;
   static const logs = 300;
   static const alerts = 100;
-  static const localFeedLogs = 200;
 }

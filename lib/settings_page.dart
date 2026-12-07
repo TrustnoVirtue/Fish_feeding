@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -6,6 +8,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'app_theme.dart';
 import 'models/cloud_models.dart';
 import 'services/app_preferences.dart';
+import 'services/auth_service.dart';
 import 'services/background_tasks.dart';
 import 'services/local_ai_service.dart';
 import 'services/mock_sensor_service.dart';
@@ -45,12 +48,15 @@ class _SettingsPageState extends State<SettingsPage> {
   int _aiInterval = 0;
   bool _backgroundAlerts = false;
   bool _prefsLoading = true;
+  String? _uid;
 
   bool get _modelReady => _state == _ModelState.installed;
 
   @override
   void initState() {
     super.initState();
+    _uid = widget.uid;
+    if (_uid == null) unawaited(_ensureUid());
     _ai = LocalAiService(
       onProgress: (progress) {
         if (mounted) setState(() => _progress = progress);
@@ -58,6 +64,17 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     _check();
     _loadPreferences();
+  }
+
+  Future<String?> _ensureUid() async {
+    if (_uid != null) return _uid;
+    try {
+      final user = await AuthService().ensureSignedIn();
+      if (mounted) setState(() => _uid = user.uid);
+      return user.uid;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -186,7 +203,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _toggleMock(bool value) async {
-    final uid = widget.uid;
+    final uid = await _ensureUid();
     if (uid == null) {
       _snack('Tank is still opening. Try again in a moment.');
       return;
@@ -228,7 +245,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _copyUid() async {
-    final uid = widget.uid;
+    final uid = await _ensureUid();
     if (uid == null) return;
     await Clipboard.setData(ClipboardData(text: uid));
     _snack('Tank ID copied.');
@@ -574,7 +591,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _tankIdCard() {
-    final uid = widget.uid;
+    final uid = _uid;
     return AppCard(
       padding: const EdgeInsets.all(16),
       child: Row(

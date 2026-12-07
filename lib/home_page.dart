@@ -101,7 +101,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openSettings() async {
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+      MaterialPageRoute<void>(builder: (_) => SettingsPage(uid: _uid)),
     );
     if (!mounted) return;
     final uid = _uid;

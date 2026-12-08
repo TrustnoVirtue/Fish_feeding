@@ -60,6 +60,12 @@ class NotificationService {
       _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
 
+  /// Returns true when notifications are allowed, without prompting.
+  Future<bool> notificationsEnabled() async {
+    await ensureInitialized();
+    return await _android?.areNotificationsEnabled() ?? false;
+  }
+
   /// Returns true when notifications are allowed.
   Future<bool> requestPermission() async {
     await ensureInitialized();

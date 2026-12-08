@@ -5,7 +5,9 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import 'ai_summary_sheet.dart';
 import 'app_theme.dart';
+import 'first_run_permissions.dart';
 import 'models/cloud_models.dart';
+import 'services/app_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/notification_scheduler.dart';
 import 'services/rtdb_service.dart';
@@ -59,6 +61,9 @@ class _HomePageState extends State<HomePage> {
       });
       _subscribe(user.uid);
       _startScheduler(user.uid);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_maybeShowPermissions());
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -97,6 +102,17 @@ class _HomePageState extends State<HomePage> {
     _scheduler?.dispose();
     _scheduler = NotificationScheduler(uid: uid);
     unawaited(_scheduler!.start());
+  }
+
+  Future<void> _maybeShowPermissions() async {
+    try {
+      if (await AppPreferences.permissionOnboardingSeen()) return;
+      if (!mounted) return;
+      await showFirstRunPermissions(context);
+      await AppPreferences.setPermissionOnboardingSeen();
+    } catch (_) {
+      // Never block the dashboard on the onboarding prompt.
+    }
   }
 
   Future<void> _openSettings() async {

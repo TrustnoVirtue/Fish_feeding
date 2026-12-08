@@ -13,8 +13,19 @@ class AppPreferences {
   static const String _cameraUrlKey = 'camera_snapshot_url';
   static const String _aiProviderKey = 'ai_provider';
   static const String _geminiModelKey = 'gemini_model';
+  static const String _permissionOnboardingKey = 'permissions_onboarding_seen';
 
   static const String defaultGeminiModel = 'gemini-3.5-flash-lite';
+
+  static Future<bool> permissionOnboardingSeen() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_permissionOnboardingKey) ?? false;
+  }
+
+  static Future<void> setPermissionOnboardingSeen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_permissionOnboardingKey, true);
+  }
 
   static Future<String> aiProvider() async {
     final prefs = await SharedPreferences.getInstance();

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'app_preferences.dart';
-import 'local_ai_service.dart';
+import 'ai_summary_service.dart';
 import 'notification_service.dart';
 import 'summary_data.dart';
 
@@ -47,22 +47,22 @@ class NotificationScheduler with WidgetsBindingObserver {
   Future<void> _tick() async {
     if (_generating || _lifecycle != AppLifecycleState.resumed) return;
     _generating = true;
+    final ai = AiSummaryService();
     try {
-      await LocalAiService.ensureInitialized();
-      if (!LocalAiService.initialized) return;
-      final ai = LocalAiService();
-      if (!await ai.isModelInstalled()) return;
+      final readiness = await ai.checkReadiness();
+      if (readiness.readiness != AiReadiness.ready) return;
 
       final snapshot = await SummaryDataCollector().collect(uid);
-      final summary = await ai.summarize(snapshot.toPrompt());
-      if (summary.isEmpty) return;
+      final result = await ai.summarize(snapshot.toPrompt());
+      if (result.text.isEmpty) return;
       await NotificationService.instance.showAiSummary(
         title: 'AquaSmart - ${snapshot.status.headline}',
-        summary: summary,
+        summary: result.text,
       );
     } catch (error) {
       debugPrint('AI summary notification failed: $error');
     } finally {
+      ai.dispose();
       _generating = false;
     }
   }

@@ -10,6 +10,37 @@ class AppPreferences {
   static const String _lastBackgroundStateKey = 'background_last_state';
   static const String _lastBackgroundNotifiedKey =
       'background_last_notified_at';
+  static const String _cameraUrlKey = 'camera_snapshot_url';
+  static const String _aiProviderKey = 'ai_provider';
+  static const String _geminiModelKey = 'gemini_model';
+
+  static const String defaultGeminiModel = 'gemini-3.5-flash-lite';
+
+  static Future<String> aiProvider() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_aiProviderKey) ?? 'qwen';
+  }
+
+  static Future<void> setAiProvider(String provider) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_aiProviderKey, provider);
+  }
+
+  static Future<String> geminiModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final model = prefs.getString(_geminiModelKey)?.trim() ?? '';
+    return model.isEmpty ? defaultGeminiModel : model;
+  }
+
+  static Future<void> setGeminiModel(String model) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = model.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(_geminiModelKey);
+    } else {
+      await prefs.setString(_geminiModelKey, trimmed);
+    }
+  }
 
   static Future<int> aiIntervalMinutes() async {
     final prefs = await SharedPreferences.getInstance();
@@ -58,5 +89,20 @@ class AppPreferences {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_lastBackgroundStateKey);
     await prefs.remove(_lastBackgroundNotifiedKey);
+  }
+
+  static Future<String> cameraUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_cameraUrlKey) ?? '';
+  }
+
+  static Future<void> setCameraUrl(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(_cameraUrlKey);
+    } else {
+      await prefs.setString(_cameraUrlKey, trimmed);
+    }
   }
 }

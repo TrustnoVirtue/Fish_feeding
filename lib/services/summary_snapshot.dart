@@ -1,4 +1,5 @@
 import '../models/cloud_models.dart';
+import 'camera_service.dart';
 import 'tank_status.dart';
 
 /// Sensor-only snapshot fed to the on-device model.
@@ -17,6 +18,8 @@ class SummarySnapshot {
     required this.turbidity,
     required this.status,
     required this.temperatureSamples,
+    this.camera,
+    this.cameraError,
   });
 
   static const int maxTemperatureSamples = 12;
@@ -34,6 +37,8 @@ class SummarySnapshot {
   final SensorReading? turbidity;
   final TankStatus status;
   final List<SensorReading> temperatureSamples;
+  final CameraFeatures? camera;
+  final String? cameraError;
 
   static SummarySnapshot build({
     required List<SensorReading> temperatures,
@@ -41,6 +46,8 @@ class SummarySnapshot {
     SensorReading? turbidity,
     double? ratePerHour,
     DateTime? now,
+    CameraFeatures? camera,
+    String? cameraError,
   }) {
     final generated = now ?? DateTime.now();
     final temps = [...temperatures]
@@ -70,6 +77,8 @@ class SummarySnapshot {
       turbidity: turbidity,
       status: status,
       temperatureSamples: _sample(temps, maxTemperatureSamples),
+      camera: camera,
+      cameraError: cameraError,
     );
   }
 
@@ -82,7 +91,8 @@ class SummarySnapshot {
       )
       ..writeln(
         'Write short labelled sections: Overview, Temperature, pH, Turbidity, '
-        'Recommended actions. Keep the whole answer under 180 words.',
+        'Recommended actions. If camera indicators are present, mention them '
+        'briefly in Overview. Keep the whole answer under 180 words.',
       )
       ..writeln()
       ..writeln('COVERAGE')
@@ -111,6 +121,23 @@ class SummarySnapshot {
         '${status.turbidity.label}',
       )
       ..writeln('Overall: ${status.headline} - ${status.detail}');
+
+    final cameraFrame = camera;
+    if (cameraFrame != null) {
+      buffer
+        ..writeln()
+        ..writeln('CAMERA (visual indicators, NOT object recognition)')
+        ..writeln(cameraFrame.describe())
+        ..writeln(
+          'Use these indicators only as hints about water clarity, lighting '
+          'or algae tint. Never claim to see fish or identify objects.',
+        );
+    } else if (cameraError != null) {
+      buffer
+        ..writeln()
+        ..writeln('CAMERA: unavailable ($cameraError). Do not speculate about '
+            'what the camera shows.');
+    }
 
     if (temperatureSamples.isNotEmpty) {
       buffer

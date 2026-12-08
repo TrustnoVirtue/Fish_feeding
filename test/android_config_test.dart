@@ -27,6 +27,14 @@ void main() {
     expect(xml, contains('android:label="AquaSmart"'));
   });
 
+  test('local camera HTTP snapshots are allowed', () {
+    expect(manifest(), contains('android:usesCleartextTraffic="true"'));
+  });
+
+  test('API key storage is excluded from device backups', () {
+    expect(manifest(), contains('android:allowBackup="false"'));
+  });
+
   test('notification icon exists', () {
     final icon =
         File('android/app/src/main/res/drawable/ic_stat_aqua.xml');

@@ -11,6 +11,7 @@ import 'services/notification_scheduler.dart';
 import 'services/rtdb_service.dart';
 import 'services/tank_status.dart';
 import 'settings_page.dart';
+import 'tank_camera_page.dart';
 import 'water_status.dart';
 import 'widgets/ai_orb.dart';
 import 'widgets/sensor_card.dart';
@@ -123,6 +124,15 @@ class _HomePageState extends State<HomePage> {
     final uid = _uid;
     if (uid == null) return;
     showAiSummarySheet(context, uid: uid);
+  }
+
+  void _openCamera() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => TankCameraPage(uid: _uid),
+      ),
+    );
   }
 
   Future<void> _refresh() async {
@@ -270,6 +280,58 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 14),
+                      AppCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryLight,
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: const Icon(
+                                    Symbols.photo_camera,
+                                    size: 18,
+                                    color: AppTheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Tank camera',
+                                        style: AppTheme.title,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'See the tank and include the view '
+                                        'in AI checks.',
+                                        style: AppTheme.caption,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _openCamera,
+                              icon: const Icon(Symbols.photo_camera, size: 18),
+                              label: const Text('View Tank'),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 18),
                       Center(

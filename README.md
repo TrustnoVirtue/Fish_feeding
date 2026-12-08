@@ -40,8 +40,14 @@ install (clear app data or reinstall creates a new UID and a new empty tank).
   explains how to enable it.
 - **Dashboard:** live temperature (with sparkline), pH and turbidity cards, an
   overall tank status, and a bottom-right AI orb.
-- **AI orb:** opens a bottom sheet with an on-device Qwen3 0.6B summary of the
-  current readings. The model downloads once (345 MB) and runs offline.
+- **AI orb:** opens a bottom sheet with a Qwen3 0.6B on-device summary, or a
+  Gemini cloud summary when that provider is selected in Settings. The model
+  downloads once (345 MB) and runs offline.
+- **Tank camera:** Settings > Tank camera stores the ESP32 JPEG snapshot URL
+  (for example `http://192.168.1.50/capture`). The dashboard **View Tank**
+  button refreshes the snapshot every 4 seconds. The AI summary also decodes
+  the frame on-device and adds brightness, contrast, sharpness and color
+  indicators to the prompt.
 - **AI notifications:** choose an interval in Settings. A summary notification
   is generated at that interval **while the app is open**.
 - **Background tank alerts:** optional WorkManager check every 15 minutes
@@ -106,14 +112,36 @@ the ESP32 contract even though the current app UI is sensors-only.
 Readings older than 2 minutes are marked stale. These are freshwater
 community defaults and are centralized so they can be tuned per species.
 
-## On-device AI
+## AI providers (Qwen or Gemini)
+
+Settings > AI assistant switches between two providers:
+
+- **On-device Qwen3 0.6B** (default): private and offline; one-time 345 MB
+  download.
+- **Gemini API**: create a key in Google AI Studio, paste it into Settings and
+  tap Test. The key is kept in Android secure storage (`flutter_secure_storage`),
+  never in the APK, SharedPreferences, logs or the repo. The model ID is editable
+  and defaults to `gemini-3.5-flash-lite`.
+
+If Gemini is selected but has no key, or the phone is offline, summaries fall
+back to Qwen when it is installed. Invalid keys, blocked prompts and quota
+errors are shown as errors instead of silently switching providers. AI
+notifications follow the selected provider; background tank alerts remain
+rule-based and never run AI.
 
 - `LocalAiService` initializes lazily on first use (not at app startup).
 - `SummaryDataCollector` reads temperature history plus current pH/turbidity.
 - `SummarySnapshot.toPrompt()` instructs the model to use only the supplied
   numbers and to write Overview / Temperature / pH / Turbidity / Recommended
   actions.
-- Covered by `test/summary_snapshot_test.dart` and `test/tank_status_test.dart`.
+- Camera frames are NOT sent to a vision model. Qwen3 0.6B is text-only;
+  `CameraAnalyzer` extracts measurable visual indicators from the JPEG and the
+  model reasons over them. It never claims to identify fish or objects. True
+  image understanding would need a separate vision model. The same indicators
+  are sent to Gemini as text - the JPEG itself is not uploaded.
+- Covered by `test/summary_snapshot_test.dart`, `test/tank_status_test.dart`,
+  `test/camera_service_test.dart`, `test/gemini_service_test.dart` and
+  `test/ai_summary_service_test.dart`.
 
 ## ESP32 contract (when hardware is ready)
 
@@ -138,6 +166,16 @@ GET /users/UID/feeder/command.json
 // -> dispense portion fraction, then DELETE the node.
 ```
 
+Camera: run the Arduino `CameraWebServer` example (ESP32-CAM/OV2640 or an
+ESP32-S3 camera board), join the same Wi-Fi as the phone, and open
+`http://<esp32-ip>/capture` once in a browser. Paste that URL into
+**Settings > Tank camera**. The app uses single JPEG snapshots (not the MJPEG
+`/stream`), so it works with the stock example.
+
+The app permits cleartext HTTP because ESP32 snapshot servers are usually
+plain `http://` on the local network. Use a trusted Wi-Fi network; for remote
+viewing use a VPN or upload frames to a TLS endpoint.
+
 ## Things to buy / to get
 
 ### Sensors (ESP32)
@@ -147,6 +185,7 @@ GET /users/UID/feeder/command.json
 | 1 | **DS18B20** - waterproof temp sensor (OneWire) | 3-wire, 4.7kΩ pullup to 3.3V, GPIO4. Thesis upgrade from NTC; ±0.5°C, -55-125°C. Library: `DallasTemperature`. |
 | 1 | **SEN0189 / TSW-10** - turbidity level sensor | Analog 0-4.5V -> **voltage divider 10k+10k -> GPIO35** (ESP32 ADC 3.3V). Curve: `NTU = -1120.4*V²+5742*V-4352`. Calibrate with distilled vs formazin. |
 | 1 | **pH-4502C** board + **BNC pH probe** (E-201-C) | Analog Po -> GPIO34 (0-3.0V direct, no divider). 5V supply. 2-point calibration with buffers 6.86/4.00, store `k,b` in NVS. Upgradable to Atlas Scientific I2C if budget allows. |
+| 1 | **ESP32-CAM (AI-Thinker) + OV2640** or ESP32-S3 camera board | Camera node for tank snapshots. The plain ESP32-WROOM has no camera interface and no PSRAM; use a CAM board (or add the camera on a second ESP32). 5V supply, shared GND, keep the antenna clear of metal. Flash the `CameraWebServer` example and use `/capture`. |
 
 **Shared:** 5V 2A supply (ESP32 VIN + sensors), common GND, 100nF cap per
 analog line, `analogSetAttenuation(ADC_11db)` + median 15 samples. Optional
@@ -157,6 +196,7 @@ Wiring reminder:
 DS18B20 DQ → GPIO4 (OneWire)  VCC→3.3V  GND→GND
 pH-4502C Po → GPIO34  V+→5V  G→GND
 SEN0189 A → [10k+10k divider] → GPIO35  V→5V  G→GND
+Camera: OV2640 ribbon → ESP32-CAM header (5V + GND; do not hand-wire the DVP bus)
 ```
 
 ### Auto feeding - pick one (IDK yet)

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thesis_app_fish/models/cloud_models.dart';
+import 'package:thesis_app_fish/services/camera_service.dart';
 import 'package:thesis_app_fish/services/summary_snapshot.dart';
 
 void main() {
@@ -83,6 +84,42 @@ void main() {
       expect(prompt, contains('clear < 5 NTU'));
       expect(prompt, contains('Overall: Tank looks healthy'));
       expect(prompt, contains('TEMPERATURE SAMPLES'));
+    });
+
+    test('prompt includes camera indicators without claiming vision', () {
+      final prompt = SummarySnapshot.build(
+        temperatures: temperatures(3),
+        ph: SensorReading(value: 7.0, updatedAt: now),
+        turbidity: SensorReading(value: 2.0, updatedAt: now),
+        camera: CameraFeatures(
+          width: 640,
+          height: 480,
+          meanBrightness: 90,
+          contrast: 20,
+          sharpness: 5,
+          redMean: 100,
+          greenMean: 120,
+          blueMean: 95,
+          capturedAt: now,
+        ),
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('CAMERA (visual indicators, NOT object recognition)'));
+      expect(prompt, contains('Camera frame 640x480'));
+      expect(prompt, contains('brightness 90/255'));
+      expect(prompt, contains('Never claim to see fish'));
+    });
+
+    test('prompt admits camera failure without speculating', () {
+      final prompt = SummarySnapshot.build(
+        temperatures: temperatures(3),
+        cameraError: 'timed out',
+        now: now,
+      ).toPrompt();
+
+      expect(prompt, contains('CAMERA: unavailable (timed out)'));
+      expect(prompt, contains('Do not speculate'));
     });
 
     test('marks a stale latest temperature honestly', () {

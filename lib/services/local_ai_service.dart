@@ -1,6 +1,8 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
+import 'ai_prompt.dart';
+
 class LocalAiService {
   LocalAiService({void Function(int)? onProgress}) : _onProgress = onProgress;
 
@@ -11,11 +13,6 @@ class LocalAiService {
   static Future<void>? _initializing;
 
   static final _variant = LiteRtLmModels.qwen3_0_6b.dynamicInt4;
-
-  static const String _systemInstruction =
-      'You are AquaSmart, an assistant that summarizes fish-tank telemetry for '
-      'an IoT thesis demo. Be concise and factual. Never invent numbers or '
-      'events; use only the data in the user message.';
 
   final void Function(int)? _onProgress;
 
@@ -65,7 +62,7 @@ class LocalAiService {
       chat = await model.openChat(
         enableThinking: false,
         maxOutputTokens: 700,
-        systemInstruction: _systemInstruction,
+        systemInstruction: AiPrompt.systemInstruction,
       );
       await chat.addQueryChunk(Message.text(text: prompt, isUser: true));
       final buffer = StringBuffer();

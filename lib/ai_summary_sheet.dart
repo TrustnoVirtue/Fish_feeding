@@ -4,9 +4,11 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import 'app_theme.dart';
+import 'services/ai_summary_service.dart';
 import 'services/local_ai_service.dart';
 import 'services/summary_data.dart';
 import 'services/tank_status.dart';
+import 'settings_page.dart';
 import 'widgets/status_visuals.dart';
 
 Future<void> showAiSummarySheet(BuildContext context, {required String uid}) {
@@ -20,9 +22,10 @@ Future<void> showAiSummarySheet(BuildContext context, {required String uid}) {
 }
 
 class AiSummarySheet extends StatefulWidget {
-  const AiSummarySheet({super.key, required this.uid});
+  const AiSummarySheet({super.key, required this.uid, this.service});
 
   final String uid;
+  final AiSummaryService? service;
 
   @override
   State<AiSummarySheet> createState() => _AiSummarySheetState();
@@ -31,6 +34,7 @@ class AiSummarySheet extends StatefulWidget {
 enum _AiState {
   checking,
   needsDownload,
+  needsKey,
   downloading,
   generating,
   done,
@@ -38,8 +42,10 @@ enum _AiState {
 }
 
 class _AiSummarySheetState extends State<AiSummarySheet> {
-  final SummaryDataCollector _collector = SummaryDataCollector();
+  SummaryDataCollector? _collector;
   late final LocalAiService _ai;
+  late final AiSummaryService _service;
+  late final bool _ownsService;
 
   _AiState _state = _AiState.checking;
   int _progress = 0;
@@ -47,10 +53,15 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
   String _error = '';
   TankStatus? _status;
   CancelToken? _cancel;
+  AiProvider _provider = AiProvider.qwen;
+  bool _fellBack = false;
+  bool _openSettingsOnError = false;
 
   @override
   void initState() {
     super.initState();
+    _ownsService = widget.service == null;
+    _service = widget.service ?? AiSummaryService();
     _ai = LocalAiService(
       onProgress: (progress) {
         if (mounted) setState(() => _progress = progress);
@@ -62,6 +73,7 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
   @override
   void dispose() {
     _cancel?.cancel();
+    if (_ownsService) _service.dispose();
     super.dispose();
   }
 
@@ -69,23 +81,24 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
     setState(() {
       _state = _AiState.checking;
       _error = '';
+      _openSettingsOnError = false;
     });
-    await LocalAiService.ensureInitialized();
-    if (!mounted) return;
-    if (!LocalAiService.initialized) {
-      _fail(
-        'AI runtime unavailable: '
-        '${LocalAiService.initError ?? 'initialization failed'}.',
-      );
-      return;
-    }
     try {
-      final installed = await _ai.isModelInstalled();
+      final readiness = await _service.checkReadiness();
       if (!mounted) return;
-      if (installed) {
-        await _generate();
-      } else {
-        setState(() => _state = _AiState.needsDownload);
+      setState(() => _provider = readiness.provider);
+      switch (readiness.readiness) {
+        case AiReadiness.ready:
+          await _generate();
+        case AiReadiness.needsQwenDownload:
+          setState(() => _state = _AiState.needsDownload);
+        case AiReadiness.needsGeminiKey:
+          setState(() => _state = _AiState.needsKey);
+        case AiReadiness.qwenUnavailable:
+          _fail(
+            'AI runtime unavailable: '
+            '${readiness.message ?? 'initialization failed'}.',
+          );
       }
     } catch (error) {
       _fail('$error');
@@ -122,22 +135,33 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
       _text = '';
       _error = '';
       _status = null;
+      _fellBack = false;
+      _openSettingsOnError = false;
     });
     try {
-      final snapshot = await _collector.collect(widget.uid);
+      final collector = _collector ??= SummaryDataCollector();
+      final snapshot = await collector.collect(widget.uid);
       if (!mounted) return;
       setState(() => _status = snapshot.status);
-      final result = await _ai.summarize(
+      final result = await _service.summarize(
         snapshot.toPrompt(),
         onToken: (token) {
           if (mounted) setState(() => _text += token);
         },
+        onRestart: () {
+          if (mounted) setState(() => _text = '');
+        },
       );
       if (!mounted) return;
       setState(() {
-        _text = result.isEmpty ? 'The model returned no text.' : result;
+        _text = result.text.isEmpty ? 'The model returned no text.' : result.text;
+        _provider = result.provider;
+        _fellBack = result.fellBack;
         _state = _AiState.done;
       });
+    } on AiSummaryException catch (error) {
+      _openSettingsOnError = error.openSettings;
+      _fail(error.message);
     } catch (error) {
       _fail('$error');
     }
@@ -149,6 +173,16 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
       _error = message;
       _state = _AiState.error;
     });
+  }
+
+  void _openSettings() {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(uid: widget.uid),
+      ),
+    );
   }
 
   Future<void> _copy() async {
@@ -216,7 +250,9 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
                 const Text('Tank insight', style: AppTheme.title),
                 const SizedBox(height: 2),
                 Text(
-                  'Qwen runs on this phone',
+                  _provider == AiProvider.qwen
+                      ? 'Qwen runs on this phone'
+                      : 'Gemini cloud - needs internet',
                   style: AppTheme.caption.copyWith(fontSize: 11.5),
                 ),
               ],
@@ -250,6 +286,12 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
           onPressed: _prepare,
           icon: const Icon(Symbols.refresh, size: 18),
           label: const Text('Retry'),
+        ),
+      if (_state == _AiState.error && _openSettingsOnError)
+        OutlinedButton.icon(
+          onPressed: _openSettings,
+          icon: const Icon(Symbols.settings, size: 18),
+          label: const Text('Open Settings'),
         ),
       if (_state == _AiState.done) ...[
         OutlinedButton.icon(
@@ -326,6 +368,48 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
             ),
           ],
         );
+      case _AiState.needsKey:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppCard(
+              color: AppTheme.warningLight,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Symbols.key,
+                        color: AppTheme.warning,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Gemini is selected but no API key is saved. Add one '
+                          'in Settings, or switch back to the on-device model.',
+                          style: AppTheme.body2.copyWith(
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _openSettings,
+                    icon: const Icon(Symbols.settings, size: 18),
+                    label: const Text('Open Settings'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
       case _AiState.downloading:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,7 +444,7 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  'Analyzing temperature, pH and turbidity...',
+                  'Analyzing tank data...',
                   style: AppTheme.caption,
                 ),
               ],
@@ -384,6 +468,29 @@ class _AiSummarySheetState extends State<AiSummarySheet> {
               _text,
               style: AppTheme.body2.copyWith(height: 1.5),
             ),
+            if (_fellBack) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Symbols.cloud_off,
+                    size: 14,
+                    color: AppTheme.warning,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Gemini was unavailable, so Qwen answered on this phone.',
+                      style: AppTheme.caption.copyWith(
+                        color: AppTheme.warning,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         );
       case _AiState.error:

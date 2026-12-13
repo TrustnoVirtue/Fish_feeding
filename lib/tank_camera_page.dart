@@ -1,130 +1,74 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import 'app_theme.dart';
 import 'services/app_preferences.dart';
-import 'services/camera_service.dart';
-import 'settings_page.dart';
+import 'services/camera_analysis.dart';
+import 'services/phone_camera_service.dart';
 
 class TankCameraPage extends StatefulWidget {
-  const TankCameraPage({super.key, this.uid, this.cameraService});
-
-  final String? uid;
+  const TankCameraPage({super.key, this.cameraService});
 
   /// Injectable for tests; production creates its own service.
-  final CameraService? cameraService;
+  final PhoneCameraService? cameraService;
 
   @override
   State<TankCameraPage> createState() => _TankCameraPageState();
 }
 
-class _TankCameraPageState extends State<TankCameraPage>
-    with WidgetsBindingObserver {
-  late final CameraService _camera;
-  late final bool _ownsCamera;
-  Timer? _timer;
-  String _url = '';
-  CameraSnapshot? _snapshot;
+class _TankCameraPageState extends State<TankCameraPage> {
+  late final PhoneCameraService _camera;
+  PhoneCameraSnapshot? _snapshot;
   String? _error;
-  bool _loading = true;
-  bool _fetching = false;
+  bool _capturing = false;
 
   @override
   void initState() {
     super.initState();
-    _ownsCamera = widget.cameraService == null;
-    _camera = widget.cameraService ?? CameraService();
-    WidgetsBinding.instance.addObserver(this);
-    _load();
+    _camera = widget.cameraService ?? PhoneCameraService();
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
-    if (_ownsCamera) _camera.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _startTimer();
-    } else {
-      _timer?.cancel();
-      _timer = null;
-    }
-  }
-
-  Future<void> _load() async {
-    var url = '';
-    try {
-      url = await AppPreferences.cameraUrl();
-    } catch (_) {}
-    if (!mounted) return;
+  Future<void> _capture() async {
+    if (_capturing) return;
     setState(() {
-      _url = url;
-      _loading = url.isNotEmpty;
+      _capturing = true;
+      _error = null;
     });
-    if (url.isNotEmpty) {
-      await _refresh();
-      if (!mounted) return;
-      _startTimer();
-    }
-  }
-
-  void _startTimer() {
-    _timer?.cancel();
-    if (!mounted || _url.isEmpty) return;
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
-  }
-
-  Future<void> _refresh() async {
-    if (_fetching || _url.isEmpty) return;
-    _fetching = true;
     try {
-      final snapshot = await _camera.fetch(_url);
+      final snapshot = await _camera.capture();
+      if (snapshot == null) {
+        if (mounted) setState(() => _capturing = false);
+        return;
+      }
+      try {
+        await AppPreferences.setLastCameraFeatures(snapshot.features);
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _snapshot = snapshot;
-        _error = null;
-        _loading = false;
+        _capturing = false;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = cameraErrorMessage(error);
-        _loading = false;
+        _error = phoneCameraErrorMessage(error);
+        _capturing = false;
       });
-    } finally {
-      _fetching = false;
     }
-  }
-
-  Future<void> _openSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => SettingsPage(uid: widget.uid)),
-    );
-    if (!mounted) return;
-    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final host = Uri.tryParse(_url)?.host ?? '';
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Column(
+        title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Tank camera'),
+            Text('Tank camera'),
             Text(
-              _url.isEmpty ? 'ESP32 snapshot' : (host.isEmpty ? 'ESP32 snapshot' : host),
-              style: const TextStyle(
+              'Phone camera - stays on this device',
+              style: TextStyle(
                 fontSize: 11,
                 color: AppTheme.lightText,
                 fontWeight: FontWeight.w500,
@@ -136,42 +80,32 @@ class _TankCameraPageState extends State<TankCameraPage>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          if (_url.isEmpty)
-            _emptyState()
+          if (_snapshot == null)
+            if (_error == null) _introCard() else _errorCard()
           else ...[
-            if (_loading && _snapshot == null)
-              _loadingCard()
-            else if (_snapshot == null)
-              _errorCard()
-            else
-              _imageCard(_snapshot!),
-            if (_snapshot != null && _error != null) ...[
+            _photoCard(_snapshot!),
+            if (_error != null) ...[
               const SizedBox(height: 10),
-              _reconnectBanner(),
-            ],
-            if (_snapshot != null) ...[
-              const SizedBox(height: 12),
-              _featuresCard(_snapshot!.features),
+              _banner(_error!),
             ],
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _fetching ? null : _refresh,
-                    icon: const Icon(Symbols.refresh, size: 18),
-                    label: Text(_fetching ? 'Refreshing...' : 'Refresh now'),
-                  ),
+            _featuresCard(_snapshot!.features),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _capturing ? null : _capture,
+                icon: _capturing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Symbols.photo_camera, size: 18),
+                label: Text(
+                  _capturing ? 'Opening camera...' : 'Take another photo',
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: _openSettings,
-                    icon: const Icon(Symbols.settings, size: 18),
-                    label: const Text('Camera URL'),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ],
@@ -179,67 +113,83 @@ class _TankCameraPageState extends State<TankCameraPage>
     );
   }
 
-  Widget _emptyState() {
-    return AppCard(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: AppTheme.primaryLight,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Symbols.photo_camera,
-              size: 30,
-              color: AppTheme.primary,
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text('No camera yet', style: AppTheme.title),
-          const SizedBox(height: 6),
-          Text(
-            'Add the ESP32 snapshot URL in Settings, then come back here.',
-            textAlign: TextAlign.center,
-            style: AppTheme.caption.copyWith(height: 1.4),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _openSettings,
-              icon: const Icon(Symbols.settings, size: 18),
-              label: const Text('Open Settings'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _loadingCard() {
-    return AppCard(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 4 / 3,
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppTheme.notWhite,
-                borderRadius: BorderRadius.circular(14),
+  Widget _introCard() {
+    return Column(
+      children: [
+        AppCard(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: const BoxDecoration(
+                  color: AppTheme.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Symbols.photo_camera,
+                  size: 30,
+                  color: AppTheme.primary,
+                ),
               ),
-              child: const Center(
-                child: CircularProgressIndicator(color: AppTheme.primary),
+              const SizedBox(height: 14),
+              const Text('Take a tank photo', style: AppTheme.title),
+              const SizedBox(height: 6),
+              Text(
+                'Open your phone camera and take a clear photo of the water. '
+                'The photo stays on this phone and is reduced to simple '
+                'visual indicators for the AI.',
+                textAlign: TextAlign.center,
+                style: AppTheme.caption.copyWith(height: 1.4),
               ),
-            ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _capturing ? null : _capture,
+                  icon: _capturing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Symbols.photo_camera, size: 18),
+                  label: Text(
+                    _capturing ? 'Opening camera...' : 'Open camera',
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text('Connecting to the camera...', style: AppTheme.caption),
-          const SizedBox(height: 6),
-        ],
-      ),
+        ),
+        const SizedBox(height: 12),
+        AppCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Symbols.lock,
+                    size: 17,
+                    color: AppTheme.success,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text('Private by default', style: AppTheme.title),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Only brightness, contrast, sharpness and color balance are '
+                'kept for summaries. The photo is never uploaded and the AI '
+                'does not recognize fish or objects.',
+                style: AppTheme.caption.copyWith(height: 1.4),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -255,48 +205,38 @@ class _TankCameraPageState extends State<TankCameraPage>
               shape: BoxShape.circle,
             ),
             child: const Icon(
-              Symbols.wifi_off,
+              Symbols.no_photography,
               color: AppTheme.warning,
               size: 28,
             ),
           ),
           const SizedBox(height: 12),
-          const Text('Camera offline', style: AppTheme.title),
+          const Text('Camera unavailable', style: AppTheme.title),
           const SizedBox(height: 6),
           Text(
-            _error ?? 'No snapshot received.',
+            _error ?? 'No photo was taken.',
             textAlign: TextAlign.center,
             style: AppTheme.caption.copyWith(height: 1.4),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _refresh,
-                  child: const Text('Retry'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _openSettings,
-                  child: const Text('Settings'),
-                ),
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _capturing ? null : _capture,
+              icon: const Icon(Symbols.refresh, size: 18),
+              label: const Text('Try again'),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _imageCard(CameraSnapshot snapshot) {
+  Widget _photoCard(PhoneCameraSnapshot snapshot) {
     final features = snapshot.features;
     final aspect = features.height == 0
         ? 4 / 3
         : (features.width / features.height).clamp(0.75, 1.8);
-    final live = _error == null;
     return AppCard(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -315,8 +255,10 @@ class _TankCameraPageState extends State<TankCameraPage>
                   errorBuilder: (context, error, stack) => Container(
                     color: AppTheme.notWhite,
                     alignment: Alignment.center,
-                    child: Text('Could not render the snapshot',
-                        style: AppTheme.caption),
+                    child: Text(
+                      'Could not render the photo',
+                      style: AppTheme.caption,
+                    ),
                   ),
                 ),
               ),
@@ -326,10 +268,9 @@ class _TankCameraPageState extends State<TankCameraPage>
           Row(
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: BoxDecoration(
-                  color: live ? AppTheme.successLight : AppTheme.warningLight,
+                  color: AppTheme.successLight,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -338,18 +279,18 @@ class _TankCameraPageState extends State<TankCameraPage>
                     Container(
                       width: 7,
                       height: 7,
-                      decoration: BoxDecoration(
-                        color: live ? AppTheme.success : AppTheme.warning,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.success,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      live ? 'LIVE' : 'RECONNECTING',
+                      'PHONE PHOTO',
                       style: AppTheme.caption.copyWith(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w700,
-                        color: live ? AppTheme.success : AppTheme.warning,
+                        color: AppTheme.success,
                       ),
                     ),
                   ],
@@ -361,13 +302,6 @@ class _TankCameraPageState extends State<TankCameraPage>
                 '${_ago(features.capturedAt)}',
                 style: AppTheme.caption.copyWith(fontSize: 11),
               ),
-              const SizedBox(width: 4),
-              IconButton(
-                onPressed: _fetching ? null : _refresh,
-                tooltip: 'Refresh snapshot',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Symbols.refresh, size: 18),
-              ),
             ],
           ),
         ],
@@ -375,17 +309,17 @@ class _TankCameraPageState extends State<TankCameraPage>
     );
   }
 
-  Widget _reconnectBanner() {
+  Widget _banner(String message) {
     return AppCard(
       color: AppTheme.warningLight,
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          const Icon(Symbols.wifi_off, size: 16, color: AppTheme.warning),
+          const Icon(Symbols.info, size: 16, color: AppTheme.warning),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '${_error ?? 'Reconnecting...'} Showing the last snapshot.',
+              'Keeping the last photo. $message',
               style: AppTheme.caption.copyWith(color: AppTheme.darkText),
             ),
           ),
@@ -411,8 +345,7 @@ class _TankCameraPageState extends State<TankCameraPage>
               const Text('What the AI sees', style: AppTheme.title),
               const Spacer(),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppTheme.primaryLight,
                   borderRadius: BorderRadius.circular(20),
@@ -430,9 +363,9 @@ class _TankCameraPageState extends State<TankCameraPage>
           ),
           const SizedBox(height: 8),
           Text(
-            'The snapshot is decoded on this phone into simple visual indicators. '
-            'Qwen uses them as hints alongside the sensors; it does not recognize '
-            'objects or fish.',
+            'The photo is decoded on this phone into simple visual indicators. '
+            'Qwen uses them as hints alongside the sensors; it does not '
+            'recognize objects or fish.',
             style: AppTheme.caption.copyWith(height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -443,17 +376,20 @@ class _TankCameraPageState extends State<TankCameraPage>
               _featureChip(
                 Symbols.brightness_6,
                 'Brightness',
-                '${features.meanBrightness.toStringAsFixed(0)} (${features.brightnessLabel})',
+                '${features.meanBrightness.toStringAsFixed(0)} '
+                    '(${features.brightnessLabel})',
               ),
               _featureChip(
                 Symbols.contrast,
                 'Contrast',
-                '${features.contrast.toStringAsFixed(0)} (${features.contrastLabel})',
+                '${features.contrast.toStringAsFixed(0)} '
+                    '(${features.contrastLabel})',
               ),
               _featureChip(
                 Symbols.blur_on,
                 'Sharpness',
-                '${features.sharpness.toStringAsFixed(1)} (${features.sharpnessLabel})',
+                '${features.sharpness.toStringAsFixed(1)} '
+                    '(${features.sharpnessLabel})',
               ),
               _featureChip(Symbols.palette, 'Color', features.colorLabel),
             ],

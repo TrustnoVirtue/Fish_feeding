@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'camera_analysis.dart';
 
 /// Small persisted settings shared by the UI, notification timer and
 /// background worker.
@@ -10,7 +14,7 @@ class AppPreferences {
   static const String _lastBackgroundStateKey = 'background_last_state';
   static const String _lastBackgroundNotifiedKey =
       'background_last_notified_at';
-  static const String _cameraUrlKey = 'camera_snapshot_url';
+  static const String _lastCameraFeaturesKey = 'last_camera_features';
   static const String _aiProviderKey = 'ai_provider';
   static const String _geminiModelKey = 'gemini_model';
   static const String _permissionOnboardingKey = 'permissions_onboarding_seen';
@@ -102,18 +106,22 @@ class AppPreferences {
     await prefs.remove(_lastBackgroundNotifiedKey);
   }
 
-  static Future<String> cameraUrl() async {
+  static Future<CameraFeatures?> lastCameraFeatures() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_cameraUrlKey) ?? '';
+    final raw = prefs.getString(_lastCameraFeaturesKey);
+    if (raw == null) return null;
+    try {
+      return CameraFeatures.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
   }
 
-  static Future<void> setCameraUrl(String url) async {
+  static Future<void> setLastCameraFeatures(CameraFeatures features) async {
     final prefs = await SharedPreferences.getInstance();
-    final trimmed = url.trim();
-    if (trimmed.isEmpty) {
-      await prefs.remove(_cameraUrlKey);
-    } else {
-      await prefs.setString(_cameraUrlKey, trimmed);
-    }
+    await prefs.setString(
+      _lastCameraFeaturesKey,
+      jsonEncode(features.toJson()),
+    );
   }
 }

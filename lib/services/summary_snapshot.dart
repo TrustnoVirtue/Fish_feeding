@@ -1,8 +1,8 @@
 import '../models/cloud_models.dart';
-import 'camera_service.dart';
+import 'camera_analysis.dart';
 import 'tank_status.dart';
 
-/// Sensor-only snapshot fed to the on-device model.
+/// Sensor and phone-photo snapshot fed to the AI model.
 class SummarySnapshot {
   const SummarySnapshot({
     required this.generatedAt,
@@ -19,7 +19,6 @@ class SummarySnapshot {
     required this.status,
     required this.temperatureSamples,
     this.camera,
-    this.cameraError,
   });
 
   static const int maxTemperatureSamples = 12;
@@ -38,7 +37,6 @@ class SummarySnapshot {
   final TankStatus status;
   final List<SensorReading> temperatureSamples;
   final CameraFeatures? camera;
-  final String? cameraError;
 
   static SummarySnapshot build({
     required List<SensorReading> temperatures,
@@ -47,7 +45,6 @@ class SummarySnapshot {
     double? ratePerHour,
     DateTime? now,
     CameraFeatures? camera,
-    String? cameraError,
   }) {
     final generated = now ?? DateTime.now();
     final temps = [...temperatures]
@@ -78,7 +75,6 @@ class SummarySnapshot {
       status: status,
       temperatureSamples: _sample(temps, maxTemperatureSamples),
       camera: camera,
-      cameraError: cameraError,
     );
   }
 
@@ -91,8 +87,8 @@ class SummarySnapshot {
       )
       ..writeln(
         'Write short labelled sections: Overview, Temperature, pH, Turbidity, '
-        'Recommended actions. If camera indicators are present, mention them '
-        'briefly in Overview. Keep the whole answer under 180 words.',
+        'Recommended actions. If phone-photo indicators are present, mention '
+        'them briefly in Overview. Keep the whole answer under 180 words.',
       )
       ..writeln()
       ..writeln('COVERAGE')
@@ -126,17 +122,12 @@ class SummarySnapshot {
     if (cameraFrame != null) {
       buffer
         ..writeln()
-        ..writeln('CAMERA (visual indicators, NOT object recognition)')
+        ..writeln('PHONE PHOTO (visual indicators, NOT object recognition)')
         ..writeln(cameraFrame.describe())
         ..writeln(
           'Use these indicators only as hints about water clarity, lighting '
           'or algae tint. Never claim to see fish or identify objects.',
         );
-    } else if (cameraError != null) {
-      buffer
-        ..writeln()
-        ..writeln('CAMERA: unavailable ($cameraError). Do not speculate about '
-            'what the camera shows.');
     }
 
     if (temperatureSamples.isNotEmpty) {
@@ -154,8 +145,7 @@ class SummarySnapshot {
 
   String _sensor(SensorReading? reading, SensorKind kind) {
     if (reading == null) return 'N/A';
-    final stale =
-        generatedAt.difference(reading.updatedAt) >
+    final stale = generatedAt.difference(reading.updatedAt) >
         TankStatusEvaluator.staleAfter;
     final value =
         '${kind.format(reading.value)}${kind.unit.isEmpty ? '' : ' ${kind.unit}'}';

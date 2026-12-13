@@ -146,7 +146,7 @@ class _HomePageState extends State<HomePage> {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => TankCameraPage(uid: _uid),
+        builder: (_) => const TankCameraPage(),
       ),
     );
   }

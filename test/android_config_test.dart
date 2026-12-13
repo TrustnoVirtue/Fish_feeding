@@ -27,8 +27,17 @@ void main() {
     expect(xml, contains('android:label="AquaSmart"'));
   });
 
-  test('local camera HTTP snapshots are allowed', () {
-    expect(manifest(), contains('android:usesCleartextTraffic="true"'));
+  test('cleartext traffic is disabled', () {
+    expect(
+      manifest(),
+      isNot(contains('android:usesCleartextTraffic="true"')),
+    );
+  });
+
+  test('iOS camera usage description is configured', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    expect(plist, contains('NSCameraUsageDescription'));
+    expect(plist, contains('tank photo'));
   });
 
   test('API key storage is excluded from device backups', () {
@@ -36,15 +45,13 @@ void main() {
   });
 
   test('notification icon exists', () {
-    final icon =
-        File('android/app/src/main/res/drawable/ic_stat_aqua.xml');
+    final icon = File('android/app/src/main/res/drawable/ic_stat_aqua.xml');
     expect(icon.existsSync(), isTrue);
     expect(icon.readAsStringSync(), contains('<vector'));
   });
 
   test('local notifications desugaring is enabled', () {
-    final gradle =
-        File('android/app/build.gradle.kts').readAsStringSync();
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
 
     expect(gradle, contains('isCoreLibraryDesugaringEnabled = true'));
     expect(gradle, contains('desugar_jdk_libs'));

@@ -1,10 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
-import 'package:thesis_app_fish/services/camera_service.dart';
+import 'package:thesis_app_fish/services/camera_analysis.dart';
 
 img.Image _solid(int width, int height, int r, int g, int b) {
   final image = img.Image(width: width, height: height);
@@ -16,11 +15,7 @@ img.Image _solid(int width, int height, int r, int g, int b) {
   return image;
 }
 
-Uint8List _png(img.Image image) =>
-    Uint8List.fromList(img.encodePng(image));
-
-Uint8List _jpeg(img.Image image) =>
-    Uint8List.fromList(img.encodeJpg(image, quality: 90));
+Uint8List _png(img.Image image) => Uint8List.fromList(img.encodePng(image));
 
 void main() {
   final capturedAt = DateTime(2026, 1, 1, 12);
@@ -90,7 +85,8 @@ void main() {
         }
       }
 
-      final sharp = CameraAnalyzer.analyze(_png(checker), capturedAt: capturedAt);
+      final sharp =
+          CameraAnalyzer.analyze(_png(checker), capturedAt: capturedAt);
       final flat = CameraAnalyzer.analyze(
         _png(_solid(32, 32, 120, 120, 120)),
         capturedAt: capturedAt,
@@ -109,73 +105,49 @@ void main() {
     });
   });
 
-  group('CameraService', () {
-    test('fetches a JPEG and adds a cache-busting timestamp', () async {
-      final jpeg = _jpeg(_solid(40, 30, 80, 160, 200));
-      Uri? requested;
-      final service = CameraService(
-        client: MockClient((request) async {
-          requested = request.url;
-          return http.Response.bytes(
-            jpeg,
-            200,
-            headers: const {'content-type': 'image/jpeg'},
-          );
+  group('CameraFeatures persistence', () {
+    test('round-trips through JSON', () {
+      final features = CameraFeatures(
+        width: 640,
+        height: 480,
+        meanBrightness: 91.5,
+        contrast: 21.5,
+        sharpness: 5.5,
+        redMean: 101,
+        greenMean: 121,
+        blueMean: 96,
+        capturedAt: capturedAt,
+      );
+
+      final decoded = CameraFeatures.fromJson(
+        jsonDecode(jsonEncode(features.toJson())),
+      );
+
+      expect(decoded, isNotNull);
+      expect(decoded!.width, 640);
+      expect(decoded.height, 480);
+      expect(decoded.meanBrightness, closeTo(91.5, 0.001));
+      expect(decoded.greenCast, closeTo(22.5, 0.001));
+      expect(decoded.capturedAt, capturedAt);
+    });
+
+    test('rejects malformed persisted data', () {
+      expect(CameraFeatures.fromJson(null), isNull);
+      expect(CameraFeatures.fromJson(<String, Object?>{}), isNull);
+      expect(
+        CameraFeatures.fromJson({
+          'width': 640,
+          'height': 480,
+          'meanBrightness': double.nan,
+          'contrast': 20,
+          'sharpness': 5,
+          'redMean': 100,
+          'greenMean': 120,
+          'blueMean': 95,
+          'capturedAt': capturedAt.toIso8601String(),
         }),
+        isNull,
       );
-
-      final snapshot =
-          await service.fetch('http://192.168.1.50/capture');
-      service.dispose();
-
-      expect(snapshot.features.width, 40);
-      expect(snapshot.features.height, 30);
-      expect(requested, isNotNull);
-      expect(requested!.host, '192.168.1.50');
-      expect(requested!.path, '/capture');
-      expect(requested!.queryParameters.containsKey('_ts'), isTrue);
-    });
-
-    test('rejects malformed URLs before making a request', () async {
-      final service = CameraService(
-        client: MockClient((_) async => http.Response('', 200)),
-      );
-
-      await expectLater(
-        service.fetch('192.168.1.50/capture'),
-        throwsA(isA<CameraException>()),
-      );
-      service.dispose();
-    });
-
-    test('reports HTTP errors', () async {
-      final service = CameraService(
-        client: MockClient((_) async => http.Response('nope', 503)),
-      );
-
-      await expectLater(
-        service.fetch('http://camera/capture'),
-        throwsA(
-          isA<CameraException>().having(
-            (error) => error.message,
-            'message',
-            contains('503'),
-          ),
-        ),
-      );
-      service.dispose();
-    });
-
-    test('rejects non-image responses', () async {
-      final service = CameraService(
-        client: MockClient((_) async => http.Response('hello', 200)),
-      );
-
-      await expectLater(
-        service.fetch('http://camera/capture'),
-        throwsA(isA<CameraException>()),
-      );
-      service.dispose();
     });
   });
 }

@@ -12,7 +12,6 @@ import 'services/api_key_store.dart';
 import 'services/app_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/background_tasks.dart';
-import 'services/camera_service.dart';
 import 'services/gemini_service.dart';
 import 'services/local_ai_service.dart';
 import 'services/mock_sensor_service.dart';
@@ -58,10 +57,6 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _backgroundAlerts = false;
   bool _prefsLoading = true;
   String? _uid;
-  final TextEditingController _cameraController = TextEditingController();
-  bool _testingCamera = false;
-  String? _cameraTestMessage;
-  bool _cameraTestOk = false;
 
   AiProvider _provider = AiProvider.qwen;
   bool _hasGeminiKey = false;
@@ -106,7 +101,6 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     _cancel?.cancel();
-    _cameraController.dispose();
     _geminiKeyController.dispose();
     _geminiModelController.dispose();
     _gemini.dispose();
@@ -117,7 +111,6 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final interval = await AppPreferences.aiIntervalMinutes();
       final background = await AppPreferences.backgroundAlertsEnabled();
-      final cameraUrl = await AppPreferences.cameraUrl();
       final provider = AiProvider.fromId(await AppPreferences.aiProvider());
       final model = await AppPreferences.geminiModel();
       var hasKey = false;
@@ -127,7 +120,6 @@ class _SettingsPageState extends State<SettingsPage> {
         hasKey = false;
       }
       if (!mounted) return;
-      _cameraController.text = cameraUrl;
       _geminiModelController.text = model;
       setState(() {
         _aiInterval = interval;
@@ -155,8 +147,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final installed = await _ai.isModelInstalled();
       if (!mounted) return;
       setState(
-        () => _state =
-            installed ? _ModelState.installed : _ModelState.missing,
+        () => _state = installed ? _ModelState.installed : _ModelState.missing,
       );
     } catch (error) {
       if (!mounted) return;
@@ -353,8 +344,8 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     if (value) {
       try {
-        final reading = await RtdbService()
-            .currentSensor(uid, SensorKind.temperature);
+        final reading =
+            await RtdbService().currentSensor(uid, SensorKind.temperature);
         if (reading != null && !reading.isStale && mounted) {
           final proceed = await showDialog<bool>(
             context: context,
@@ -392,65 +383,6 @@ class _SettingsPageState extends State<SettingsPage> {
     if (uid == null) return;
     await Clipboard.setData(ClipboardData(text: uid));
     _snack('Tank ID copied.');
-  }
-
-  bool _isValidCameraUrl(String value) {
-    final uri = Uri.tryParse(value.trim());
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty;
-  }
-
-  Future<void> _saveCameraUrl() async {
-    final value = _cameraController.text.trim();
-    if (value.isNotEmpty && !_isValidCameraUrl(value)) {
-      _snack('Enter a full camera URL, e.g. http://192.168.1.50/capture');
-      return;
-    }
-    await AppPreferences.setCameraUrl(value);
-    if (!mounted) return;
-    setState(() {
-      _cameraTestMessage =
-          value.isEmpty ? 'Camera disabled.' : 'Camera URL saved.';
-      _cameraTestOk = true;
-    });
-    _snack(value.isEmpty ? 'Camera disabled.' : 'Camera URL saved.');
-  }
-
-  Future<void> _testCamera() async {
-    final value = _cameraController.text.trim();
-    if (!_isValidCameraUrl(value)) {
-      _snack('Enter a full camera URL, e.g. http://192.168.1.50/capture');
-      return;
-    }
-    setState(() {
-      _testingCamera = true;
-      _cameraTestMessage = null;
-    });
-    final service = CameraService();
-    late String message;
-    var ok = false;
-    try {
-      final snapshot = await service.fetch(
-        value,
-        timeout: const Duration(seconds: 8),
-      );
-      final f = snapshot.features;
-      message = 'Connected: ${f.width}x${f.height}, '
-          'brightness ${f.meanBrightness.toStringAsFixed(0)}/255 '
-          '(${f.brightnessLabel}).';
-      ok = true;
-    } catch (error) {
-      message = cameraErrorMessage(error);
-    } finally {
-      service.dispose();
-    }
-    if (!mounted) return;
-    setState(() {
-      _testingCamera = false;
-      _cameraTestMessage = message;
-      _cameraTestOk = ok;
-    });
   }
 
   void _snack(String message) {
@@ -505,8 +437,6 @@ class _SettingsPageState extends State<SettingsPage> {
           _backgroundAlertsCard(),
           const SizedBox(height: 18),
           const _SectionLabel('Devices'),
-          _cameraCard(),
-          const SizedBox(height: 12),
           _feederCard(),
           const SizedBox(height: 12),
           _tankIdCard(),
@@ -617,7 +547,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 12),
           Text(
             'Summaries are generated by Google Gemini. The prompt contains '
-            'tank readings and camera indicators, never the camera image.',
+            'tank readings and phone-photo indicators, never the photo.',
             style: AppTheme.body2.copyWith(fontSize: 13, height: 1.35),
           ),
           const SizedBox(height: 12),
@@ -706,8 +636,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Text(
                 _geminiTestMessage!,
                 style: AppTheme.caption.copyWith(
-                  color:
-                      _geminiTestOk ? AppTheme.success : AppTheme.danger,
+                  color: _geminiTestOk ? AppTheme.success : AppTheme.danger,
                   height: 1.35,
                 ),
               ),
@@ -856,9 +785,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _aiIntervalCard() {
-    final value = _modelReady && _intervalOptions.contains(_aiInterval)
-        ? _aiInterval
-        : 0;
+    final value =
+        _modelReady && _intervalOptions.contains(_aiInterval) ? _aiInterval : 0;
     return AppCard(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -960,110 +888,11 @@ class _SettingsPageState extends State<SettingsPage> {
         secondary: _iconBox(
           Symbols.warning,
           color: _backgroundAlerts ? AppTheme.warning : AppTheme.grey,
-          background: _backgroundAlerts
-              ? AppTheme.warningLight
-              : AppTheme.notWhite,
+          background:
+              _backgroundAlerts ? AppTheme.warningLight : AppTheme.notWhite,
         ),
         value: _backgroundAlerts,
         onChanged: _prefsLoading ? null : _toggleBackground,
-      ),
-    );
-  }
-
-  Widget _cameraCard() {
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _iconBox(
-                Symbols.photo_camera,
-                color: AppTheme.primary,
-                background: AppTheme.primaryLight,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Tank camera', style: AppTheme.title),
-                    const SizedBox(height: 2),
-                    Text(
-                      'ESP32 JPEG snapshot URL',
-                      style: AppTheme.caption,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Use the /capture URL from the ESP32 camera. The phone and camera '
-            'must be on the same Wi-Fi.',
-            style: AppTheme.caption.copyWith(height: 1.35),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _cameraController,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            textInputAction: TextInputAction.done,
-            decoration: InputDecoration(
-              hintText: 'http://192.168.1.50/capture',
-              prefixIcon: const Icon(Symbols.link, size: 18),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _saveCameraUrl,
-                  icon: const Icon(Symbols.save, size: 18),
-                  label: const Text('Save'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _testingCamera ? null : _testCamera,
-                  icon: _testingCamera
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Symbols.wifi, size: 18),
-                  label: Text(_testingCamera ? 'Testing...' : 'Test'),
-                ),
-              ),
-            ],
-          ),
-          if (_cameraTestMessage != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: _cameraTestOk
-                    ? AppTheme.successLight
-                    : AppTheme.dangerLight,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                _cameraTestMessage!,
-                style: AppTheme.caption.copyWith(
-                  color: _cameraTestOk ? AppTheme.success : AppTheme.danger,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ],
-        ],
       ),
     );
   }
@@ -1234,11 +1063,7 @@ class _SettingsPageState extends State<SettingsPage> {
           AppTheme.primary,
           AppTheme.primaryLight
         ),
-      _ModelState.error => (
-          'ERROR',
-          AppTheme.danger,
-          AppTheme.dangerLight
-        ),
+      _ModelState.error => ('ERROR', AppTheme.danger, AppTheme.dangerLight),
       _ModelState.checking => (
           'CHECKING',
           AppTheme.lightText,

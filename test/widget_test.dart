@@ -9,8 +9,10 @@ import 'package:thesis_app_fish/app_theme.dart';
 import 'package:thesis_app_fish/models/cloud_models.dart';
 import 'package:thesis_app_fish/services/ai_summary_service.dart';
 import 'package:thesis_app_fish/services/api_key_store.dart';
-import 'package:thesis_app_fish/services/camera_service.dart';
+import 'package:thesis_app_fish/services/app_preferences.dart';
+import 'package:thesis_app_fish/services/camera_analysis.dart';
 import 'package:thesis_app_fish/services/gemini_service.dart';
+import 'package:thesis_app_fish/services/phone_camera_service.dart';
 import 'package:thesis_app_fish/settings_page.dart';
 import 'package:thesis_app_fish/services/tank_status.dart';
 import 'package:thesis_app_fish/tank_camera_page.dart';
@@ -30,18 +32,15 @@ class _MemoryKeyStore implements ApiKeyStore {
   Future<void> deleteGeminiKey() async => key = null;
 }
 
-class _FakeCameraService extends CameraService {
-  _FakeCameraService({required this.bytes, required this.features});
+class _FakePhoneCameraService extends PhoneCameraService {
+  _FakePhoneCameraService({required this.bytes, required this.features});
 
   final Uint8List bytes;
   final CameraFeatures features;
 
   @override
-  Future<CameraSnapshot> fetch(
-    String url, {
-    Duration timeout = const Duration(seconds: 6),
-  }) async {
-    return CameraSnapshot(bytes: bytes, features: features);
+  Future<PhoneCameraSnapshot?> capture() async {
+    return PhoneCameraSnapshot(bytes: bytes, features: features);
   }
 }
 
@@ -122,30 +121,25 @@ void main() {
     expect(find.text('tankUid123'), findsOneWidget);
   });
 
-  testWidgets('camera page guides setup when no URL is saved',
-      (tester) async {
+  testWidgets('camera page invites a phone photo', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.theme,
-        home: const TankCameraPage(uid: 'tankUid123'),
+        home: const TankCameraPage(),
       ),
     );
     await tester.pump();
 
-    expect(find.text('No camera yet'), findsOneWidget);
-    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.text('Take a tank photo'), findsOneWidget);
+    expect(find.text('Open camera'), findsOneWidget);
   });
 
-  testWidgets('camera page shows a snapshot and AI indicators',
-      (tester) async {
+  testWidgets('camera page shows a photo and AI indicators', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
-    });
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'camera_snapshot_url': 'http://camera.local/capture',
     });
     final image = img.Image(width: 24, height: 18);
     for (var y = 0; y < 18; y++) {
@@ -170,8 +164,7 @@ void main() {
       MaterialApp(
         theme: AppTheme.theme,
         home: TankCameraPage(
-          uid: 'tankUid123',
-          cameraService: _FakeCameraService(
+          cameraService: _FakePhoneCameraService(
             bytes: bytes,
             features: features,
           ),
@@ -179,14 +172,18 @@ void main() {
       ),
     );
     await tester.pump();
+
+    await tester.tap(find.text('Open camera'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byType(Image), findsOneWidget);
     expect(find.text('What the AI sees'), findsOneWidget);
     expect(find.text('INDICATORS'), findsOneWidget);
 
-    // Dispose the page so its 4-second refresh timer is cancelled.
-    await tester.pumpWidget(const SizedBox());
+    final saved = await AppPreferences.lastCameraFeatures();
+    expect(saved, isNotNull);
+    expect(saved!.width, 24);
   });
 
   testWidgets('AI orb is tappable and labelled', (tester) async {

@@ -5,8 +5,8 @@ import 'app_theme.dart';
 import 'services/notification_service.dart';
 
 /// First-run permission prompt. Notifications are the only runtime permission
-/// the app uses; the tank camera is an ESP32 HTTP snapshot server on the local
-/// network, so Android does not need access to the phone's camera.
+/// the app requests; the tank camera opens the system camera only when the user
+/// takes a photo, so no camera permission is requested up front.
 Future<void> showFirstRunPermissions(
   BuildContext context, {
   Future<bool> Function()? notificationsEnabled,
@@ -185,12 +185,12 @@ class _FirstRunPermissionsSheetState extends State<FirstRunPermissionsSheet> {
               _permissionCard(
                 icon: Symbols.photo_camera,
                 title: 'Tank camera',
-                status: 'WI-FI',
+                status: 'ON DEMAND',
                 statusColor: AppTheme.primary,
                 statusBackground: AppTheme.primaryLight,
-                description: 'The ESP32-CAM is reached over your local '
-                    'network, so Android does not need camera access. Add its '
-                    'URL in Settings > Tank camera.',
+                description: 'Opens your phone camera only when you take a '
+                    'tank photo. The photo stays on this device; summaries use '
+                    'simple visual indicators.',
               ),
               const SizedBox(height: 10),
               _permissionCard(
@@ -248,8 +248,7 @@ class _FirstRunPermissionsSheetState extends State<FirstRunPermissionsSheet> {
               const SizedBox(width: 12),
               Expanded(child: Text(title, style: AppTheme.title)),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: statusBackground,
                   borderRadius: BorderRadius.circular(20),

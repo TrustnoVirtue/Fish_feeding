@@ -1,6 +1,6 @@
 # AquaSmart
 
-**IoT fish tank monitoring for Android** - live ESP32 sensor data, camera snapshots, and AI tank summaries from an on-device model or Gemini.
+**IoT fish tank monitoring for Android** - live ESP32 sensor data, phone-camera tank photos, and AI tank summaries from an on-device model or Gemini.
 
 [![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20RTDB-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com)
@@ -13,7 +13,7 @@
 
 ## Overview
 
-AquaSmart is a thesis project for monitoring a freshwater aquarium. An ESP32 node publishes temperature, pH and turbidity to Firebase Realtime Database. The Flutter app streams those values into a status dashboard and uses them - plus optional camera indicators - to generate short, actionable summaries.
+AquaSmart is a thesis project for monitoring a freshwater aquarium. An ESP32 node publishes temperature, pH and turbidity to Firebase Realtime Database. The Flutter app streams those values into a status dashboard and uses them - plus visual indicators from your last phone photo - to generate short, actionable summaries.
 
 Summaries run privately on-device with Qwen3 0.6B, or through the Gemini API when the user supplies an API key. The feeder UI is intentionally disabled: feeder and alert database paths remain for the ESP32 contract, but the current release is sensors-only.
 
@@ -21,21 +21,21 @@ Summaries run privately on-device with Qwen3 0.6B, or through the Gemini API whe
 
 - **Live dashboard** - temperature with sparkline, pH, turbidity, and an overall tank status.
 - **Honest status model** - thresholds, stale-reading detection, and `N/A` for missing sensors instead of invented values.
-- **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and optional camera indicators.
+- **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and optional phone-photo indicators.
 - **Provider switch** - choose On-device Qwen3 0.6B or the Gemini API in Settings. Gemini keys are stored in Android secure storage.
 - **Graceful fallback** - if Gemini has no key or the phone is offline, the app uses Qwen when it is installed. Invalid keys and quota errors are reported instead of silently switching.
-- **Tank camera** - save an ESP32 JPEG snapshot URL, open the View Tank screen, and refresh every 4 seconds with zoom and offline states.
+- **Tank camera** - open your phone camera, take a tank photo, and review the simple visual indicators used by the AI. The photo stays on the device.
 - **Notifications** - optional AI summary notifications at a chosen interval while the app is open, plus rule-based background tank alerts every 15 minutes.
 - **Demo mode** - a Settings toggle writes simulated sensor values to Firebase for development without hardware.
 - **No login UI** - the app silently creates or reuses a Firebase anonymous account.
-- **First-run setup** - a one-time sheet asks for notification permission and explains that the ESP32 camera uses the local network, not Android camera access.
+- **First-run setup** - a one-time sheet asks for notification permission and explains that the tank camera opens only when you take a photo.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   ESP32[ESP32 sensors] --> RTDB[(Firebase RTDB)]
-  CAM[ESP32-CAM] -- JPEG snapshot --> APP
+  PHONE[Phone camera] --> APP
   RTDB --> APP[Flutter app]
   APP --> QWEN[Qwen3 0.6B on-device]
   APP -. optional .-> GEMINI[Gemini API]
@@ -46,9 +46,9 @@ flowchart LR
 | Layer | Responsibility |
 | --- | --- |
 | Flutter UI | Dashboard, camera screen, AI sheet, settings |
-| App services | Anonymous auth, RTDB streams, camera fetch/analysis, AI provider routing, notifications |
+| App services | Anonymous auth, RTDB streams, phone-photo analysis, AI provider routing, notifications |
 | Firebase | Anonymous Authentication and Realtime Database |
-| Edge hardware | ESP32 sensor node and ESP32-CAM |
+| Edge hardware | ESP32 sensor node |
 | AI | Qwen3 0.6B (LiteRT-LM, offline) or Gemini API (cloud, user key) |
 
 ## Repository layout
@@ -58,8 +58,8 @@ lib/
   main.dart                     App bootstrap and notification setup
   home_page.dart                Dashboard, sensor cards, AI orb, camera entry
   ai_summary_sheet.dart         AI insight bottom sheet and provider states
-  settings_page.dart            AI provider, intervals, camera, demo sensors, Tank ID
-  tank_camera_page.dart         Snapshot viewer with 4-second refresh
+  settings_page.dart            AI provider, intervals, demo sensors, Tank ID
+  tank_camera_page.dart         Phone camera capture and AI indicators
   water_status.dart             Water-status screen
   app_theme.dart                Colors, typography, shared card styles
   models/
@@ -69,14 +69,15 @@ lib/
     auth_service.dart           Silent anonymous sign-in
     rtdb_service.dart           Sensor streams, history, persistence
     tank_status.dart            Thresholds, stale detection, status signature
-    summary_data.dart           Collects sensor + camera data for the AI
+    summary_data.dart           Collects sensor + last-photo data for the AI
     summary_snapshot.dart       Builds the AI prompt
     ai_prompt.dart              Shared system instruction
     ai_summary_service.dart     Qwen/Gemini selection and fallback
     local_ai_service.dart       Qwen model install and inference
     gemini_service.dart         Gemini REST client (SSE streaming)
     api_key_store.dart          Secure Gemini key storage
-    camera_service.dart         ESP32 JPEG fetch and visual indicators
+    camera_analysis.dart        Image indicators from phone photos
+    phone_camera_service.dart   Phone camera capture
     notification_service.dart   Android channels and local notifications
     notification_scheduler.dart Foreground AI summary timer
     background_tasks.dart       WorkManager threshold alerts
@@ -85,7 +86,7 @@ lib/
 test/
   tank_status_test.dart
   summary_snapshot_test.dart
-  camera_service_test.dart
+  camera_analysis_test.dart
   gemini_service_test.dart
   ai_summary_service_test.dart
   widget_test.dart
@@ -100,7 +101,7 @@ test/
 - Flutter SDK with Dart 3
 - Android SDK (the project targets Android 11+, `minSdk 30`)
 - A Firebase project with Anonymous Authentication and Realtime Database
-- Optional: an ESP32 sensor node and an ESP32-CAM board
+- Optional: an ESP32 sensor node
 
 ### Firebase setup
 
@@ -156,9 +157,7 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 ### Tank camera
 
-Flash the Arduino `CameraWebServer` example (ESP32-CAM/OV2640 or an ESP32-S3 camera board), join the same Wi-Fi as the phone, and open `http://<esp32-ip>/capture` in a browser. Paste that URL into **Settings > Tank camera**.
-
-The app uses single JPEG snapshots (not the MJPEG `/stream`), so the stock example works. Cleartext HTTP is enabled because ESP32 snapshot servers are typically plain `http://` on the local network. Use a trusted Wi-Fi network; for remote viewing, use a VPN or upload frames to a TLS endpoint.
+No camera setup is required. Open **Tank camera** from the dashboard and tap **Open camera** to take a photo with your phone. The app keeps only simple indicators (brightness, contrast, sharpness, RGB means, green cast) for AI summaries. The photo itself stays on the device and is never uploaded.
 
 ### Demo sensors
 
@@ -221,14 +220,14 @@ Readings older than 2 minutes are marked stale. These are freshwater community d
 
 ## AI pipeline
 
-1. `SummaryDataCollector` reads temperature history plus current pH and turbidity from RTDB, and fetches a camera snapshot if a URL is configured.
-2. `SummarySnapshot.toPrompt()` builds a bounded prompt that includes only supplied numbers, the tank status, and camera indicators or a camera error. It asks for Overview / Temperature / pH / Turbidity / Recommended actions in under 180 words.
+1. `SummaryDataCollector` reads temperature history plus current pH and turbidity from RTDB, and loads the indicators from the most recent tank photo stored on the phone.
+2. `SummarySnapshot.toPrompt()` builds a bounded prompt that includes only supplied numbers, the tank status, and optional phone-photo indicators. It asks for Overview / Temperature / pH / Turbidity / Recommended actions in under 180 words.
 3. `AiSummaryService` routes to the selected provider:
    - **Qwen** runs through `LocalAiService` (LiteRT-LM). The runtime initializes lazily on first use, not at app startup.
    - **Gemini** runs through `GeminiService`, which streams SSE tokens into the sheet and uses a non-streaming request for notifications.
 4. On a network, timeout, server, or missing-key failure, the service falls back to Qwen if the model is installed. Auth, model-not-found, blocked-prompt, and quota errors are surfaced to the user.
 
-Camera frames are **not** sent to a vision model. `CameraAnalyzer` extracts brightness, contrast, sharpness, RGB means, and green cast from the JPEG; the text model reasons over those indicators. It never claims to identify fish or objects. The same indicators are sent to Gemini as text - the JPEG itself is not uploaded. True image understanding would require a separate multimodal model.
+Tank photos are **not** sent to a vision model. `CameraAnalyzer` extracts brightness, contrast, sharpness, RGB means, and green cast from the photo; the text model reasons over those indicators. It never claims to identify fish or objects. The same indicators are sent to Gemini as text - the photo itself is not uploaded. True image understanding would require a separate multimodal model.
 
 ## ESP32 integration
 
@@ -264,7 +263,6 @@ The ESP32 firmware is not part of this repository; this is the contract it must 
 | 1 | **DS18B20** waterproof temperature sensor | 3-wire; 4.7kΩ pullup to 3.3V; GPIO4. ±0.5 °C, -55 to 125 °C. Library: `DallasTemperature`. |
 | 1 | **SEN0189 / TSW-10** turbidity sensor | Analog 0-4.5V into a 10k+10k divider -> GPIO35. Curve: `NTU = -1120.4*V² + 5742*V - 4352`. Calibrate with distilled water vs formazin. |
 | 1 | **pH-4502C** board + **BNC pH probe** (E-201-C) | Analog Po -> GPIO34 (0-3.0V direct). 5V supply. Two-point calibration with 6.86/4.00 buffers; store `k,b` in NVS. Atlas Scientific I2C is a budget upgrade. |
-| 1 | **ESP32-CAM (AI-Thinker) + OV2640** or ESP32-S3 camera board | The plain ESP32-WROOM has no camera interface or PSRAM. Use a CAM board (or a second ESP32). 5V supply, shared GND, keep the antenna clear of metal. Flash `CameraWebServer` and use `/capture`. |
 
 **Shared:** 5V 2A supply (ESP32 VIN + sensors), common ground, 100nF capacitor per analog line, `analogSetAttenuation(ADC_11db)` with a median of 15 samples. Optional ADS1115 I2C ADC for lab accuracy.
 
@@ -274,7 +272,6 @@ The ESP32 firmware is not part of this repository; this is the contract it must 
 DS18B20 DQ -> GPIO4 (OneWire)   VCC -> 3.3V   GND -> GND
 pH-4502C Po -> GPIO34          V+  -> 5V     G  -> GND
 SEN0189 A   -> [10k+10k divider] -> GPIO35  V  -> 5V   G -> GND
-Camera: OV2640 ribbon -> ESP32-CAM header (5V + GND; do not hand-wire the DVP bus)
 ```
 
 ### Automatic feeder (planned)
@@ -295,16 +292,16 @@ flutter analyze
 flutter test
 ```
 
-The suite covers tank thresholds, prompt construction, camera analysis, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 76 tests as of v2.2.
+The suite covers tank thresholds, prompt construction, phone-photo analysis, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 74 tests as of v2.3.
 
-Host tests do not launch an emulator. Notification permission, WorkManager execution, camera reachability, secure storage, and a live Gemini key must be smoke-tested on a real Android device.
+Host tests do not launch an emulator. Notification permission, WorkManager execution, phone camera capture, secure storage, and a live Gemini key must be smoke-tested on a real Android device.
 
 ## Security and privacy
 
 - Anonymous Authentication plus owner-only RTDB rules (`auth.uid == $uid`).
 - The Gemini API key lives in Android secure storage (`flutter_secure_storage`), excluded from backups. It is never logged or committed.
-- Qwen inference stays on the device. Selecting Gemini sends the text prompt (sensor readings and camera indicators) to Google; the camera image is not uploaded.
-- Camera snapshots use cleartext HTTP only on the local network. Prefer a trusted Wi-Fi network or a VPN.
+- Qwen inference stays on the device. Selecting Gemini sends the text prompt (sensor readings and phone-photo indicators) to Google; the photo is not uploaded.
+- Tank photos are captured on demand and processed locally. Only the derived indicators are persisted for summaries.
 - The published APK is a debug-signed demo build, not Play Store-ready.
 
 ## Troubleshooting
@@ -312,7 +309,7 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 | Symptom | Check |
 | --- | --- |
 | Sensor cards show `N/A` or stale | ESP32 is publishing, the UID matches **Settings > Tank ID**, and readings are newer than 2 minutes |
-| Camera page is offline | Phone and camera share Wi-Fi; `http://<ip>/capture` opens in a browser; URL has no typo |
+| Camera does not open | Allow camera access for the system camera app, check that a camera app is installed, and free device storage |
 | Gemini errors | Key saved, **Test** succeeds, model ID is valid, and the free-tier quota is not exhausted |
 | AI summary uses Qwen unexpectedly | Expected fallback when Gemini has no key or the phone is offline |
 | Background alerts do not arrive | Notification permission granted and battery optimization is not killing WorkManager |
@@ -321,7 +318,7 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 ## Roadmap
 
 - Re-enable feeder controls and the ESP32 command poll.
-- Add a true multimodal model for camera understanding.
+- Add a true multimodal model for optional photo understanding.
 - Species-specific threshold profiles.
 - Play Store signing and distribution.
 

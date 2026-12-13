@@ -1,16 +1,9 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-/// Visual indicators extracted from one ESP32 camera frame.
-///
-/// This is deliberately not object recognition: the on-device Qwen model is
-/// text-only, so the app decodes the JPEG and describes measurable properties
-/// (brightness, contrast, sharpness, color balance) that the model can reason
-/// about together with the sensor readings.
+/// Visual indicators extracted from one tank photo.
 class CameraFeatures {
   const CameraFeatures({
     required this.width,
@@ -54,9 +47,57 @@ class CameraFeatures {
     return 'neutral';
   }
 
+  Map<String, Object?> toJson() => {
+        'width': width,
+        'height': height,
+        'meanBrightness': meanBrightness,
+        'contrast': contrast,
+        'sharpness': sharpness,
+        'redMean': redMean,
+        'greenMean': greenMean,
+        'blueMean': blueMean,
+        'capturedAt': capturedAt.toIso8601String(),
+      };
+
+  static CameraFeatures? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final width = raw['width'];
+    final height = raw['height'];
+    final brightness = raw['meanBrightness'];
+    final contrast = raw['contrast'];
+    final sharpness = raw['sharpness'];
+    final red = raw['redMean'];
+    final green = raw['greenMean'];
+    final blue = raw['blueMean'];
+    final values = [
+      width,
+      height,
+      brightness,
+      contrast,
+      sharpness,
+      red,
+      green,
+      blue
+    ];
+    if (values.any((value) => value is! num || !value.isFinite)) return null;
+    final capturedAt = DateTime.tryParse(raw['capturedAt'] as String? ?? '');
+    if (capturedAt == null) return null;
+    return CameraFeatures(
+      width: (width as num).toInt(),
+      height: (height as num).toInt(),
+      meanBrightness: (brightness as num).toDouble(),
+      contrast: (contrast as num).toDouble(),
+      sharpness: (sharpness as num).toDouble(),
+      redMean: (red as num).toDouble(),
+      greenMean: (green as num).toDouble(),
+      blueMean: (blue as num).toDouble(),
+      capturedAt: capturedAt,
+    );
+  }
+
   /// Compact factual line for the AI prompt.
   String describe() {
-    return 'Camera frame ${width}x$height captured at ${_time(capturedAt)}; '
+    return 'Tank photo ${width}x$height captured at ${_time(capturedAt)}; '
         'brightness ${meanBrightness.toStringAsFixed(0)}/255 ($brightnessLabel); '
         'contrast ${contrast.toStringAsFixed(0)} ($contrastLabel); '
         'sharpness ${sharpness.toStringAsFixed(1)} ($sharpnessLabel); '
@@ -73,87 +114,6 @@ class CameraFeatures {
     final min = value.minute.toString().padLeft(2, '0');
     return '$m-$d $h:$min';
   }
-}
-
-class CameraSnapshot {
-  const CameraSnapshot({required this.bytes, required this.features});
-
-  final Uint8List bytes;
-  final CameraFeatures features;
-}
-
-class CameraException implements Exception {
-  const CameraException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-String cameraErrorMessage(Object error) {
-  if (error is TimeoutException) {
-    return 'Camera timed out. Check that the ESP32 is powered and on the '
-        'same Wi-Fi.';
-  }
-  if (error is CameraException) return error.message;
-  return 'Could not reach the camera. Check the URL and network.';
-}
-
-/// Fetches JPEG snapshots from an ESP32 camera endpoint and extracts visual
-/// indicators. Works with the `/capture` endpoint of the ESP32 CameraWebServer
-/// example (or any endpoint returning a single JPEG).
-class CameraService {
-  CameraService({http.Client? client}) : _client = client ?? http.Client();
-
-  final http.Client _client;
-
-  Future<CameraSnapshot> fetch(
-    String url, {
-    Duration timeout = const Duration(seconds: 6),
-  }) async {
-    final trimmed = url.trim();
-    final parsed = Uri.tryParse(trimmed);
-    if (parsed == null ||
-        !parsed.hasScheme ||
-        (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-        parsed.host.isEmpty) {
-      throw const CameraException(
-        'Enter a full camera URL, for example http://192.168.1.50/capture',
-      );
-    }
-
-    final uri = parsed.replace(
-      queryParameters: {
-        ...parsed.queryParameters,
-        '_ts': DateTime.now().millisecondsSinceEpoch.toString(),
-      },
-    );
-
-    final response = await _client.get(
-      uri,
-      headers: const {'Cache-Control': 'no-cache'},
-    ).timeout(timeout);
-
-    if (response.statusCode != 200) {
-      throw CameraException(
-        'Camera returned HTTP ${response.statusCode}.',
-      );
-    }
-    final bytes = response.bodyBytes;
-    if (bytes.isEmpty) {
-      throw const CameraException('Camera returned an empty image.');
-    }
-    final features = CameraAnalyzer.analyze(bytes);
-    if (features == null) {
-      throw const CameraException(
-        'Camera response is not a decodable JPEG/PNG image.',
-      );
-    }
-    return CameraSnapshot(bytes: bytes, features: features);
-  }
-
-  void dispose() => _client.close();
 }
 
 /// Pure image math, unit-testable without a camera or network.
@@ -237,7 +197,10 @@ class CameraAnalyzer {
     final sharpness = lapCount == 0
         ? 0.0
         : math.sqrt(
-            math.max(0.0, lapSum2 / lapCount - (lapSum / lapCount) * (lapSum / lapCount)),
+            math.max(
+              0.0,
+              lapSum2 / lapCount - (lapSum / lapCount) * (lapSum / lapCount),
+            ),
           );
 
     return CameraFeatures(

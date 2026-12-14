@@ -22,6 +22,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>AquaSmart saves the photos you take to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>AquaSmart saves the photos you take to your photo library.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>

@@ -41,11 +41,13 @@ void main() {
     );
   });
 
-  test('iOS camera usage description is configured', () {
+  test('iOS camera and photo-library usage descriptions are configured', () {
     final plist = File('ios/Runner/Info.plist').readAsStringSync();
     expect(plist, contains('NSCameraUsageDescription'));
     expect(plist, contains('live tank view'));
     expect(plist, contains('Analyze fish'));
+    expect(plist, contains('NSPhotoLibraryAddUsageDescription'));
+    expect(plist, contains('saves the photos you take'));
   });
 
   test('API key storage is excluded from device backups', () {

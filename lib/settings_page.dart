@@ -547,8 +547,9 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 12),
           Text(
             'Gemini generates tank summaries and fish analyses. Sensor '
-            'summaries send readings only; fish analysis sends the single '
-            'frame you capture. Live video never leaves the phone.',
+            'summaries send readings only; fish analysis sends only the single '
+            'frame you analyze. Photos you take stay in your gallery, and live '
+            'video never leaves the phone.',
             style: AppTheme.body2.copyWith(fontSize: 13, height: 1.35),
           ),
           const SizedBox(height: 12),

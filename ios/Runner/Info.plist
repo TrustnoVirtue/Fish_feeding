@@ -26,6 +26,10 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>AquaSmart uses the camera for a live tank view and sends one frame to Gemini only when you tap Analyze fish.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>AquaSmart saves the photos you take to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>AquaSmart saves the photos you take to your photo library.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

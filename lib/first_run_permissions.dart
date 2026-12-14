@@ -190,7 +190,8 @@ class _FirstRunPermissionsSheetState extends State<FirstRunPermissionsSheet> {
                 statusBackground: AppTheme.primaryLight,
                 description: 'Opens a live camera only when you view the '
                     'tank. AI fish analysis sends one frame to Gemini when '
-                    'you tap Analyze; the live video stays on this phone.',
+                    'you tap Analyze; photos you take are saved to your '
+                    'gallery. Live video stays on this phone.',
               ),
               const SizedBox(height: 10),
               _permissionCard(

@@ -91,7 +91,7 @@ class PhoneLiveCamera implements LiveCamera {
     );
     final controller = CameraController(
       selected,
-      ResolutionPreset.high,
+      ResolutionPreset.veryHigh,
       enableAudio: false,
       imageFormatGroup: ImageFormatGroup.jpeg,
     );

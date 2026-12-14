@@ -13,6 +13,7 @@ import 'package:thesis_app_fish/services/app_preferences.dart';
 import 'package:thesis_app_fish/services/fish_analysis_service.dart';
 import 'package:thesis_app_fish/services/gemini_service.dart';
 import 'package:thesis_app_fish/services/live_camera_service.dart';
+import 'package:thesis_app_fish/services/photo_library.dart';
 import 'package:thesis_app_fish/settings_page.dart';
 import 'package:thesis_app_fish/services/tank_status.dart';
 import 'package:thesis_app_fish/tank_camera_page.dart';
@@ -98,11 +99,26 @@ class _FakeFishAnalyzer implements FishAnalyzer {
   void dispose() {}
 }
 
+class _FakePhotoLibrary implements PhotoLibrary {
+  int saves = 0;
+  CameraFrame? saved;
+  Object? error;
+
+  @override
+  Future<void> save(CameraFrame frame) async {
+    saves++;
+    saved = frame;
+    final failure = error;
+    if (failure != null) throw failure;
+  }
+}
+
 Future<void> _pumpCamera(
   WidgetTester tester,
   _FakeLiveCamera camera,
-  _FakeFishAnalyzer analyzer,
-) async {
+  _FakeFishAnalyzer analyzer, {
+  _FakePhotoLibrary? photos,
+}) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
@@ -115,6 +131,7 @@ Future<void> _pumpCamera(
       home: TankCameraPage(
         camera: camera,
         analyzer: analyzer,
+        photoLibrary: photos ?? _FakePhotoLibrary(),
         modelLoader: () async => 'gemini-test',
       ),
     ),
@@ -208,10 +225,46 @@ void main() {
     expect(camera.isReady, isTrue);
     expect(find.text('LIVE'), findsOneWidget);
     expect(find.text('Analyze fish'), findsOneWidget);
+    expect(find.text('Take photo'), findsOneWidget);
     expect(
-      find.text('Point at the fish, then tap Analyze fish.'),
+      find.text('Point at the fish, then analyze or take a photo.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('take photo saves to the gallery without analyzing',
+      (tester) async {
+    final camera = _FakeLiveCamera();
+    final photos = _FakePhotoLibrary();
+    final analyzer = _FakeFishAnalyzer();
+    await _pumpCamera(tester, camera, analyzer, photos: photos);
+
+    await tester.tap(find.text('Take photo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(camera.captures, 1);
+    expect(photos.saves, 1);
+    expect(photos.saved, isNotNull);
+    expect(analyzer.calls, 0);
+    expect(find.text('Photo saved to your gallery.'), findsOneWidget);
+  });
+
+  testWidgets('take photo reports a gallery save failure', (tester) async {
+    final camera = _FakeLiveCamera();
+    final photos = _FakePhotoLibrary()
+      ..error = const PhotoSaveException('Photo access was denied.');
+    final analyzer = _FakeFishAnalyzer();
+    await _pumpCamera(tester, camera, analyzer, photos: photos);
+
+    await tester.tap(find.text('Take photo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(camera.captures, 1);
+    expect(photos.saves, 1);
+    expect(analyzer.calls, 0);
+    expect(find.text('Photo access was denied.'), findsOneWidget);
   });
 
   testWidgets('analyze fish shows and saves the Gemini result', (tester) async {

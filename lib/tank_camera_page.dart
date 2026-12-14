@@ -9,6 +9,7 @@ import 'services/app_preferences.dart';
 import 'services/fish_analysis_service.dart';
 import 'services/gemini_service.dart';
 import 'services/live_camera_service.dart';
+import 'services/photo_library.dart';
 import 'settings_page.dart';
 
 class TankCameraPage extends StatefulWidget {
@@ -16,6 +17,7 @@ class TankCameraPage extends StatefulWidget {
     super.key,
     this.camera,
     this.analyzer,
+    this.photoLibrary,
     this.modelLoader,
   });
 
@@ -24,6 +26,9 @@ class TankCameraPage extends StatefulWidget {
 
   /// Injectable for tests; production uses Gemini multimodal.
   final FishAnalyzer? analyzer;
+
+  /// Injectable for tests; production saves to the phone gallery.
+  final PhotoLibrary? photoLibrary;
 
   /// Injectable for tests; defaults to the saved Gemini model.
   final Future<String> Function()? modelLoader;
@@ -38,17 +43,26 @@ class _TankCameraPageState extends State<TankCameraPage>
     with WidgetsBindingObserver {
   late final LiveCamera _camera;
   late final FishAnalyzer _analyzer;
+  late final PhotoLibrary _photoLibrary;
   _CameraPhase _phase = _CameraPhase.starting;
   String? _cameraError;
   FishAnalysis? _analysis;
   String? _analysisError;
+  String? _photoError;
   bool _analyzing = false;
+  bool _savingPhoto = false;
   bool _hasKey = false;
   bool _keyChecked = false;
   String _model = AppPreferences.defaultGeminiModel;
 
   bool get _canAnalyze =>
-      _phase == _CameraPhase.ready && _keyChecked && !_analyzing;
+      _phase == _CameraPhase.ready &&
+      _keyChecked &&
+      !_analyzing &&
+      !_savingPhoto;
+
+  bool get _canTakePhoto =>
+      _phase == _CameraPhase.ready && !_analyzing && !_savingPhoto;
 
   @override
   void initState() {
@@ -56,6 +70,7 @@ class _TankCameraPageState extends State<TankCameraPage>
     WidgetsBinding.instance.addObserver(this);
     _camera = widget.camera ?? PhoneLiveCamera();
     _analyzer = widget.analyzer ?? GeminiFishAnalyzer();
+    _photoLibrary = widget.photoLibrary ?? const GalleryPhotoLibrary();
     unawaited(_startCamera());
     unawaited(_loadState());
   }
@@ -160,6 +175,7 @@ class _TankCameraPageState extends State<TankCameraPage>
     setState(() {
       _analyzing = true;
       _analysisError = null;
+      _photoError = null;
     });
 
     CameraFrame frame;
@@ -209,6 +225,44 @@ class _TankCameraPageState extends State<TankCameraPage>
     }
   }
 
+  Future<void> _takePhoto() async {
+    if (!_canTakePhoto) return;
+    setState(() {
+      _savingPhoto = true;
+      _photoError = null;
+      _analysisError = null;
+    });
+
+    CameraFrame frame;
+    try {
+      frame = await _camera.capture();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _savingPhoto = false;
+        _photoError = liveCameraErrorMessage(error);
+      });
+      return;
+    }
+
+    try {
+      await _photoLibrary.save(frame);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _savingPhoto = false;
+        _photoError = photoSaveErrorMessage(error);
+      });
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _savingPhoto = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Photo saved to your gallery.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -234,10 +288,14 @@ class _TankCameraPageState extends State<TankCameraPage>
         children: [
           _previewCard(),
           const SizedBox(height: 12),
-          _analyzeButton(),
+          _cameraActions(),
           if (_keyChecked && !_hasKey) ...[
             const SizedBox(height: 12),
             _keyCard(),
+          ],
+          if (_photoError != null) ...[
+            const SizedBox(height: 12),
+            _errorCard(_photoError!),
           ],
           if (_analysisError != null) ...[
             const SizedBox(height: 12),
@@ -402,9 +460,33 @@ class _TankCameraPageState extends State<TankCameraPage>
         ),
       ),
       child: const Text(
-        'Point at the fish, then tap Analyze fish.',
+        'Point at the fish, then analyze or take a photo.',
         style: TextStyle(color: Colors.white, fontSize: 11),
       ),
+    );
+  }
+
+  Widget _cameraActions() {
+    final photoLabel = _savingPhoto ? 'Saving photo...' : 'Take photo';
+    return Column(
+      children: [
+        _analyzeButton(),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _canTakePhoto ? _takePhoto : null,
+            icon: _savingPhoto
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Symbols.photo_camera, size: 19),
+            label: Text(photoLabel),
+          ),
+        ),
+      ],
     );
   }
 
@@ -541,8 +623,9 @@ class _TankCameraPageState extends State<TankCameraPage>
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'The live preview stays on this phone. One frame is sent to '
-              'Gemini only when you tap Analyze fish.',
+              'The live preview stays on this phone. Taking a photo saves it '
+              'to your gallery. One frame is sent to Gemini only when you tap '
+              'Analyze fish.',
               style: AppTheme.caption.copyWith(height: 1.4),
             ),
           ),

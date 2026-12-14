@@ -5,8 +5,10 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import 'ai_summary_sheet.dart';
 import 'app_theme.dart';
+import 'camera_source_sheet.dart';
 import 'first_run_permissions.dart';
 import 'models/cloud_models.dart';
+import 'remote_camera/remote_camera_scan_page.dart';
 import 'services/app_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/notification_scheduler.dart';
@@ -142,12 +144,16 @@ class _HomePageState extends State<HomePage> {
     showAiSummarySheet(context, uid: uid);
   }
 
-  void _openCamera() {
+  Future<void> _openCamera() async {
+    final source = await showCameraSourceSheet(context);
+    if (!mounted || source == null) return;
+    final page = switch (source) {
+      CameraSource.thisPhone => const TankCameraPage(),
+      CameraSource.otherPhone => const RemoteCameraScanPage(),
+    };
     Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => const TankCameraPage(),
-      ),
+      MaterialPageRoute<void>(builder: (_) => page),
     );
   }
 

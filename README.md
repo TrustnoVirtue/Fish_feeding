@@ -24,7 +24,8 @@ Sensor summaries run privately on-device with Qwen3 0.6B, or through the Gemini 
 - **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and the last fish analysis when available.
 - **Provider switch** - choose On-device Qwen3 0.6B or the Gemini API in Settings. Gemini keys are stored in Android secure storage.
 - **Graceful fallback** - if Gemini has no key or the phone is offline, the app uses Qwen when it is installed. Invalid keys and quota errors are reported instead of silently switching.
-- **Live tank camera** - a full-screen, high-resolution phone-camera preview with **Analyze fish**, **Take photo**, and **Gallery** overlays. The preview keeps its aspect ratio without stretching. Gemini looks at one camera frame on request and reports visible fish, behaviour, health signs and water clarity; **Gallery** analyzes a photo you already have, and **Take photo** saves a still to your gallery without uploading it. Live video is never recorded or uploaded.
+- **Live tank camera** - a full-screen, high-resolution phone-camera preview with **Analyze fish**, **Take photo**, and **Gallery** overlays. The preview keeps its aspect ratio without stretching. Gemini looks at one camera frame on request and reports visible fish, behaviour, health signs and water clarity; **Gallery** analyzes a photo you already have, and **Take photo** saves a still to your gallery without uploading it. Local live video is never recorded or uploaded.
+- **Remote camera view** - **Open live camera** also offers **Other phone**: scan the pairing QR from an AquaCam camera host on the same network, then watch its live feed, save remote photos, or run the same Gemini fish analysis.
 - **Notifications** - optional AI summary notifications at a chosen interval while the app is open, plus rule-based background tank alerts every 15 minutes.
 - **Demo mode** - a Settings toggle writes simulated sensor values to Firebase for development without hardware.
 - **No login UI** - the app silently creates or reuses a Firebase anonymous account.
@@ -46,8 +47,8 @@ flowchart LR
 
 | Layer | Responsibility |
 | --- | --- |
-| Flutter UI | Dashboard, live camera, AI sheet, settings |
-| App services | Anonymous auth, RTDB streams, live-camera photos and frame analysis, AI provider routing, notifications |
+| Flutter UI | Dashboard, live and remote camera, AI sheet, settings |
+| App services | Anonymous auth, RTDB streams, live-camera photos and frame analysis, remote camera pairing/viewing, AI provider routing, notifications |
 | Firebase | Anonymous Authentication and Realtime Database |
 | Edge hardware | ESP32 sensor node |
 | AI | Qwen3 0.6B (LiteRT-LM, offline summaries) or Gemini API (cloud summaries and multimodal fish analysis) |
@@ -61,6 +62,15 @@ lib/
   ai_summary_sheet.dart         AI insight bottom sheet and provider states
   settings_page.dart            AI provider, intervals, demo sensors, Tank ID
   tank_camera_page.dart         Live camera preview, photos and Gemini fish analysis
+  camera_source_sheet.dart      Chooser for this phone or a remote camera
+  remote_camera/
+    pairing_payload.dart        QR pairing address and token
+    signal_message.dart         WebRTC offer/answer signaling
+    ice.dart                    Peer configuration and ICE gathering
+    captured_frame.dart         Captured image format detection
+    remote_frame.dart           Captures a frame from the remote video track
+    remote_camera_scan_page.dart Scans the camera phone's pairing QR
+    remote_camera_page.dart     Remote live view, photos and Gemini analysis
   water_status.dart             Water-status screen
   app_theme.dart                Colors, typography, shared card styles
   models/
@@ -93,6 +103,7 @@ test/
   fish_analysis_service_test.dart
   gemini_service_test.dart
   ai_summary_service_test.dart
+  remote_camera_test.dart
   widget_test.dart
   security_test.dart
   android_config_test.dart
@@ -162,11 +173,13 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 ### Tank camera
 
-Open **Tank camera** from the dashboard. The app asks for camera access and shows a full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. The preview is scaled to cover the screen while preserving the camera's aspect ratio, so video is cropped rather than stretched. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
+Tap **Open live camera** on the dashboard. A sheet asks whether to use **This phone** or **Other phone**. This phone opens the full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. The preview is scaled to cover the screen while preserving the camera's aspect ratio, so video is cropped rather than stretched. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
+
+Other phone opens a QR scanner. Scan the code shown by **Share camera** in the separate AquaCam app on the camera phone. Both phones must be on the same Wi-Fi or hotspot. The viewer then shows the remote live feed over a direct peer-to-peer WebRTC connection, with **Take photo** and **Analyze fish** controls. The QR contains a random session token and no cloud relay is used.
 
 Tap **Gallery** to pick an existing photo from the phone gallery and send that image to Gemini for the same analysis. Cancel the picker to return to the live preview. Tap **Take photo** to save a still to the phone gallery without calling Gemini. Photos are named `aquasmart_<timestamp>` and can be used as normal gallery pictures.
 
-Fish analysis needs a Gemini API key. The live preview stays on the phone; only a frame or gallery photo you analyze is uploaded. Photos you take stay on the phone and are never uploaded. No video is recorded or streamed. The last analysis text is stored locally so sensor summaries can reference it.
+Fish analysis needs a Gemini API key. The local live preview stays on the phone; only a frame or gallery photo you analyze is uploaded to Gemini. For the remote view, live video is exchanged directly between the two phones on the local network and is not sent to Gemini or recorded. Photos you take stay on the phone and are never uploaded. The last analysis text is stored locally so sensor summaries can reference it.
 
 ### Demo sensors
 
@@ -305,15 +318,16 @@ flutter analyze
 flutter test
 ```
 
-The suite covers tank thresholds, prompt construction, fish analysis, photo capture and gallery picking, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 82 tests as of v2.6.1.
+The suite covers tank thresholds, prompt construction, fish analysis, photo capture and gallery picking, remote pairing and signaling, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 87 tests as of v2.7.
 
-Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, gallery picking and saving, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
+Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, gallery picking and saving, remote QR pairing and video, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
 
 ## Security and privacy
 
 - Anonymous Authentication plus owner-only RTDB rules (`auth.uid == $uid`).
 - The Gemini API key lives in Android secure storage (`flutter_secure_storage`), excluded from backups. It is never logged or committed.
 - Qwen inference stays on the device. Gemini summaries send text (sensor readings and the last fish analysis) to Google. Tapping **Analyze fish** sends one camera frame to Gemini, and **Gallery** sends only the photo you choose; the live video is never uploaded.
+- The remote camera view is direct peer-to-peer over the local network. Pairing uses a random token in the QR code and the phones exchange WebRTC video without a cloud relay. The remote camera phone is the AquaCam host app.
 - **Take photo** writes the still to your gallery on the phone and does not upload it. Only the fish-analysis text and timestamp are persisted by the app; camera frames are not otherwise stored, and no video is recorded.
 - The published APK is a debug-signed demo build, not Play Store-ready.
 
@@ -323,6 +337,8 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 | --- | --- |
 | Sensor cards show `N/A` or stale | ESP32 is publishing, the UID matches **Settings > Tank ID**, and readings are newer than 2 minutes |
 | Camera does not open | Grant camera permission in Android Settings, close other camera apps, and retry |
+| Remote camera will not connect | Both phones on the same Wi-Fi or hotspot, the AquaCam host is still showing its QR, and router client isolation is off |
+| Pairing QR is not recognized | Scan the QR from AquaCam's **Share camera** screen, not an unrelated QR code |
 | Photo is not in the gallery | Grant photo-library access on iOS, check free storage, and confirm the save confirmation appears |
 | Fish analysis says no Gemini key | Add a key in Settings; camera summaries require Gemini multimodal |
 | Gemini errors | Key saved, **Test** succeeds, model ID is valid, and the free-tier quota is not exhausted |

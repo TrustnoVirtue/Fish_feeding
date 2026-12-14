@@ -11,6 +11,7 @@ import 'package:thesis_app_fish/services/ai_summary_service.dart';
 import 'package:thesis_app_fish/services/api_key_store.dart';
 import 'package:thesis_app_fish/services/app_preferences.dart';
 import 'package:thesis_app_fish/services/fish_analysis_service.dart';
+import 'package:thesis_app_fish/services/gallery_picker.dart';
 import 'package:thesis_app_fish/services/gemini_service.dart';
 import 'package:thesis_app_fish/services/live_camera_service.dart';
 import 'package:thesis_app_fish/services/photo_library.dart';
@@ -73,6 +74,8 @@ class _FakeFishAnalyzer implements FishAnalyzer {
   FishAnalysis? result;
   Object? error;
   int calls = 0;
+  Uint8List? lastFrame;
+  String? lastMimeType;
 
   @override
   Future<bool> hasKey() async => hasGeminiKey;
@@ -85,6 +88,8 @@ class _FakeFishAnalyzer implements FishAnalyzer {
     DateTime? now,
   }) async {
     calls++;
+    lastFrame = frame;
+    lastMimeType = mimeType;
     final failure = error;
     if (failure != null) throw failure;
     return result ??
@@ -97,6 +102,20 @@ class _FakeFishAnalyzer implements FishAnalyzer {
 
   @override
   void dispose() {}
+}
+
+class _FakeGalleryPicker implements GalleryPicker {
+  GalleryPhoto? photo;
+  Object? error;
+  int picks = 0;
+
+  @override
+  Future<GalleryPhoto?> pickPhoto() async {
+    picks++;
+    final failure = error;
+    if (failure != null) throw failure;
+    return photo;
+  }
 }
 
 class _FakePhotoLibrary implements PhotoLibrary {
@@ -118,8 +137,10 @@ Future<void> _pumpCamera(
   _FakeLiveCamera camera,
   _FakeFishAnalyzer analyzer, {
   _FakePhotoLibrary? photos,
+  _FakeGalleryPicker? gallery,
+  Size size = const Size(800, 1600),
 }) async {
-  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     tester.view.resetPhysicalSize();
@@ -132,6 +153,7 @@ Future<void> _pumpCamera(
         camera: camera,
         analyzer: analyzer,
         photoLibrary: photos ?? _FakePhotoLibrary(),
+        galleryPicker: gallery ?? _FakeGalleryPicker(),
         modelLoader: () async => 'gemini-test',
       ),
     ),
@@ -226,13 +248,34 @@ void main() {
     expect(find.text('LIVE'), findsOneWidget);
     expect(find.text('Analyze fish'), findsOneWidget);
     expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Gallery'), findsOneWidget);
     final preview = find.byKey(const Key('live-camera-preview'));
     expect(preview, findsOneWidget);
     expect(tester.getSize(preview), const Size(800, 1600));
+    final frame = find.byKey(const Key('live-camera-frame'));
+    final frameSize = tester.getSize(frame);
+    expect(frameSize.width / frameSize.height, closeTo(3 / 4, 0.001));
     expect(
-      find.text('Point at the fish, then analyze or take a photo.'),
+      find.text('Point at a fish, or analyze one from your gallery.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('camera preview stays undistorted in landscape', (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer();
+    await _pumpCamera(
+      tester,
+      camera,
+      analyzer,
+      size: const Size(1600, 800),
+    );
+
+    final preview = find.byKey(const Key('live-camera-preview'));
+    expect(tester.getSize(preview), const Size(1600, 800));
+    final frame = find.byKey(const Key('live-camera-frame'));
+    final frameSize = tester.getSize(frame);
+    expect(frameSize.width / frameSize.height, closeTo(4 / 3, 0.001));
   });
 
   testWidgets('take photo saves to the gallery without analyzing',
@@ -298,6 +341,71 @@ void main() {
     expect(saved, isNotNull);
     expect(saved!.text, contains('Two rummy-nose tetras'));
     expect(saved.model, 'gemini-test');
+  });
+
+  testWidgets('gallery photo is analyzed without using the camera',
+      (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer();
+    final gallery = _FakeGalleryPicker()
+      ..photo = GalleryPhoto(
+        bytes: Uint8List.fromList([9, 8, 7]),
+        mimeType: 'image/png',
+      );
+    await _pumpCamera(tester, camera, analyzer, gallery: gallery);
+
+    await tester.tap(find.text('Gallery'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(gallery.picks, 1);
+    expect(camera.captures, 0);
+    expect(analyzer.calls, 1);
+    expect(analyzer.lastMimeType, 'image/png');
+    expect(analyzer.lastFrame, orderedEquals([9, 8, 7]));
+    expect(find.textContaining('Two fish visible'), findsOneWidget);
+
+    final saved = await AppPreferences.lastFishAnalysis();
+    expect(saved, isNotNull);
+    expect(saved!.text, 'Two fish visible.');
+  });
+
+  testWidgets('canceling the gallery picker leaves the camera ready',
+      (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer();
+    final gallery = _FakeGalleryPicker();
+    await _pumpCamera(tester, camera, analyzer, gallery: gallery);
+
+    await tester.tap(find.text('Gallery'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(gallery.picks, 1);
+    expect(analyzer.calls, 0);
+    expect(find.text('Gallery'), findsOneWidget);
+    expect(find.text('Analyze fish'), findsOneWidget);
+  });
+
+  testWidgets('gallery pick failure is explained', (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer();
+    final gallery = _FakeGalleryPicker()
+      ..error = const GalleryPhotoException(
+        'That photo is empty. Choose another image.',
+      );
+    await _pumpCamera(tester, camera, analyzer, gallery: gallery);
+
+    await tester.tap(find.text('Gallery'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(camera.captures, 0);
+    expect(analyzer.calls, 0);
+    expect(
+      find.text('That photo is empty. Choose another image.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('camera page points to Settings without a Gemini key',

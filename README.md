@@ -24,7 +24,7 @@ Sensor summaries run privately on-device with Qwen3 0.6B, or through the Gemini 
 - **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and the last fish analysis when available.
 - **Provider switch** - choose On-device Qwen3 0.6B or the Gemini API in Settings. Gemini keys are stored in Android secure storage.
 - **Graceful fallback** - if Gemini has no key or the phone is offline, the app uses Qwen when it is installed. Invalid keys and quota errors are reported instead of silently switching.
-- **Live tank camera** - a full-screen, high-resolution phone-camera preview with **Analyze fish** and **Take photo** overlays. Gemini looks at one frame on request and reports visible fish, behaviour, health signs and water clarity; **Take photo** saves a still to your gallery without uploading it. Live video is never recorded or uploaded.
+- **Live tank camera** - a full-screen, high-resolution phone-camera preview with **Analyze fish**, **Take photo**, and **Gallery** overlays. The preview keeps its aspect ratio without stretching. Gemini looks at one camera frame on request and reports visible fish, behaviour, health signs and water clarity; **Gallery** analyzes a photo you already have, and **Take photo** saves a still to your gallery without uploading it. Live video is never recorded or uploaded.
 - **Notifications** - optional AI summary notifications at a chosen interval while the app is open, plus rule-based background tank alerts every 15 minutes.
 - **Demo mode** - a Settings toggle writes simulated sensor values to Firebase for development without hardware.
 - **No login UI** - the app silently creates or reuses a Firebase anonymous account.
@@ -79,6 +79,7 @@ lib/
     gemini_service.dart         Gemini REST client (text and inline image)
     api_key_store.dart          Secure Gemini key storage
     live_camera_service.dart    Camera preview, lifecycle and frame capture
+    gallery_picker.dart         Picks an existing photo for Gemini analysis
     photo_library.dart          Saves still photos to the phone gallery
     fish_analysis_service.dart  Fish prompt and Gemini multimodal call
     notification_service.dart   Android channels and local notifications
@@ -161,11 +162,11 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 ### Tank camera
 
-Open **Tank camera** from the dashboard. The app asks for camera access and shows a full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
+Open **Tank camera** from the dashboard. The app asks for camera access and shows a full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. The preview is scaled to cover the screen while preserving the camera's aspect ratio, so video is cropped rather than stretched. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
 
-Tap **Take photo** to save a still to the phone gallery without calling Gemini. Photos are named `aquasmart_<timestamp>` and can be used as normal gallery pictures.
+Tap **Gallery** to pick an existing photo from the phone gallery and send that image to Gemini for the same analysis. Cancel the picker to return to the live preview. Tap **Take photo** to save a still to the phone gallery without calling Gemini. Photos are named `aquasmart_<timestamp>` and can be used as normal gallery pictures.
 
-Fish analysis needs a Gemini API key. The live preview stays on the phone; only a frame you analyze is uploaded. Photos you take stay on the phone and are never uploaded. No video is recorded or streamed. The last analysis text is stored locally so sensor summaries can reference it.
+Fish analysis needs a Gemini API key. The live preview stays on the phone; only a frame or gallery photo you analyze is uploaded. Photos you take stay on the phone and are never uploaded. No video is recorded or streamed. The last analysis text is stored locally so sensor summaries can reference it.
 
 ### Demo sensors
 
@@ -304,15 +305,15 @@ flutter analyze
 flutter test
 ```
 
-The suite covers tank thresholds, prompt construction, fish analysis, photo capture, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 75 tests as of v2.6.
+The suite covers tank thresholds, prompt construction, fish analysis, photo capture and gallery picking, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 82 tests as of v2.6.1.
 
-Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, gallery saving, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
+Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, gallery picking and saving, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
 
 ## Security and privacy
 
 - Anonymous Authentication plus owner-only RTDB rules (`auth.uid == $uid`).
 - The Gemini API key lives in Android secure storage (`flutter_secure_storage`), excluded from backups. It is never logged or committed.
-- Qwen inference stays on the device. Gemini summaries send text (sensor readings and the last fish analysis) to Google. Tapping **Analyze fish** sends one camera frame to Gemini; the live video is never uploaded.
+- Qwen inference stays on the device. Gemini summaries send text (sensor readings and the last fish analysis) to Google. Tapping **Analyze fish** sends one camera frame to Gemini, and **Gallery** sends only the photo you choose; the live video is never uploaded.
 - **Take photo** writes the still to your gallery on the phone and does not upload it. Only the fish-analysis text and timestamp are persisted by the app; camera frames are not otherwise stored, and no video is recorded.
 - The published APK is a debug-signed demo build, not Play Store-ready.
 

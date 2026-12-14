@@ -8,6 +8,7 @@ import 'app_theme.dart';
 import 'models/fish_analysis.dart';
 import 'services/app_preferences.dart';
 import 'services/fish_analysis_service.dart';
+import 'services/gallery_picker.dart';
 import 'services/gemini_service.dart';
 import 'services/live_camera_service.dart';
 import 'services/photo_library.dart';
@@ -19,6 +20,7 @@ class TankCameraPage extends StatefulWidget {
     this.camera,
     this.analyzer,
     this.photoLibrary,
+    this.galleryPicker,
     this.modelLoader,
   });
 
@@ -30,6 +32,9 @@ class TankCameraPage extends StatefulWidget {
 
   /// Injectable for tests; production saves to the phone gallery.
   final PhotoLibrary? photoLibrary;
+
+  /// Injectable for tests; production opens the phone gallery.
+  final GalleryPicker? galleryPicker;
 
   /// Injectable for tests; defaults to the saved Gemini model.
   final Future<String> Function()? modelLoader;
@@ -45,6 +50,7 @@ class _TankCameraPageState extends State<TankCameraPage>
   late final LiveCamera _camera;
   late final FishAnalyzer _analyzer;
   late final PhotoLibrary _photoLibrary;
+  late final GalleryPicker _galleryPicker;
   _CameraPhase _phase = _CameraPhase.starting;
   String? _cameraError;
   FishAnalysis? _analysis;
@@ -52,6 +58,7 @@ class _TankCameraPageState extends State<TankCameraPage>
   String? _photoError;
   bool _analyzing = false;
   bool _savingPhoto = false;
+  bool _openingGallery = false;
   bool _hasKey = false;
   bool _keyChecked = false;
   String _model = AppPreferences.defaultGeminiModel;
@@ -60,10 +67,17 @@ class _TankCameraPageState extends State<TankCameraPage>
       _phase == _CameraPhase.ready &&
       _keyChecked &&
       !_analyzing &&
-      !_savingPhoto;
+      !_savingPhoto &&
+      !_openingGallery;
 
   bool get _canTakePhoto =>
-      _phase == _CameraPhase.ready && !_analyzing && !_savingPhoto;
+      _phase == _CameraPhase.ready &&
+      !_analyzing &&
+      !_savingPhoto &&
+      !_openingGallery;
+
+  bool get _canPickFromGallery =>
+      _keyChecked && !_analyzing && !_savingPhoto && !_openingGallery;
 
   @override
   void initState() {
@@ -72,6 +86,7 @@ class _TankCameraPageState extends State<TankCameraPage>
     _camera = widget.camera ?? PhoneLiveCamera();
     _analyzer = widget.analyzer ?? GeminiFishAnalyzer();
     _photoLibrary = widget.photoLibrary ?? const GalleryPhotoLibrary();
+    _galleryPicker = widget.galleryPicker ?? DeviceGalleryPicker();
     unawaited(_startCamera());
     unawaited(_loadState());
   }
@@ -191,6 +206,55 @@ class _TankCameraPageState extends State<TankCameraPage>
       return;
     }
 
+    await _analyzeFrame(frame);
+  }
+
+  Future<void> _analyzeFromGallery() async {
+    if (!_canPickFromGallery) return;
+    if (!_hasKey) {
+      await _openSettings();
+      return;
+    }
+
+    setState(() {
+      _openingGallery = true;
+      _analysisError = null;
+      _photoError = null;
+    });
+
+    GalleryPhoto? photo;
+    Object? pickError;
+    await _camera.pausePreview();
+    try {
+      photo = await _galleryPicker.pickPhoto();
+    } catch (error) {
+      pickError = error;
+    }
+    await _camera.resumePreview();
+
+    if (!mounted) return;
+    if (pickError != null) {
+      setState(() {
+        _openingGallery = false;
+        _analysisError = galleryPhotoErrorMessage(pickError!);
+      });
+      return;
+    }
+    if (photo == null) {
+      setState(() => _openingGallery = false);
+      return;
+    }
+
+    setState(() {
+      _openingGallery = false;
+      _analyzing = true;
+    });
+    await _analyzeFrame(
+      CameraFrame(bytes: photo.bytes, mimeType: photo.mimeType),
+    );
+  }
+
+  Future<void> _analyzeFrame(CameraFrame frame) async {
     try {
       final analysis = await _analyzer.analyze(
         frame.bytes,
@@ -296,14 +360,17 @@ class _TankCameraPageState extends State<TankCameraPage>
 
   Widget _previewSurface() {
     if (_phase != _CameraPhase.ready) return _cameraPlaceholder();
-    final aspectRatio = _camera.previewAspectRatio;
+    final cameraRatio = _camera.previewAspectRatio;
+    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    final displayRatio = portrait ? 1 / cameraRatio : cameraRatio;
     return SizedBox.expand(
       key: const Key('live-camera-preview'),
       child: ClipRect(
         child: FittedBox(
           fit: BoxFit.cover,
           child: SizedBox(
-            width: aspectRatio * 1000,
+            key: const Key('live-camera-frame'),
+            width: displayRatio * 1000,
             height: 1000,
             child: _camera.buildPreview(),
           ),
@@ -521,7 +588,7 @@ class _TankCameraPageState extends State<TankCameraPage>
                   const SizedBox(height: 10),
                 ],
                 const Text(
-                  'Point at the fish, then analyze or take a photo.',
+                  'Point at a fish, or analyze one from your gallery.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70, fontSize: 11),
                 ),
@@ -606,36 +673,66 @@ class _TankCameraPageState extends State<TankCameraPage>
   }
 
   Widget _cameraActions() {
-    final photoLabel = _savingPhoto ? 'Saving photo...' : 'Take photo';
     return Column(
       children: [
         _analyzeButton(),
         const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _canTakePhoto ? _takePhoto : null,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              disabledForegroundColor: Colors.white38,
-              side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
-              backgroundColor: Colors.black.withValues(alpha: 0.35),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
-            icon: _savingPhoto
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Symbols.photo_camera, size: 19),
-            label: Text(photoLabel),
-          ),
+        Row(
+          children: [
+            Expanded(child: _takePhotoButton()),
+            const SizedBox(width: 8),
+            Expanded(child: _galleryButton()),
+          ],
         ),
       ],
+    );
+  }
+
+  Widget _takePhotoButton() {
+    final label = _savingPhoto ? 'Saving...' : 'Take photo';
+    return OutlinedButton.icon(
+      onPressed: _canTakePhoto ? _takePhoto : null,
+      style: _secondaryActionStyle(),
+      icon: _savingPhoto
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Icon(Symbols.photo_camera, size: 19),
+      label: Text(label),
+    );
+  }
+
+  Widget _galleryButton() {
+    final label = _openingGallery ? 'Opening...' : 'Gallery';
+    return OutlinedButton.icon(
+      onPressed: _canPickFromGallery ? _analyzeFromGallery : null,
+      style: _secondaryActionStyle(),
+      icon: _openingGallery
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Icon(Symbols.photo_library, size: 19),
+      label: Text(label),
+    );
+  }
+
+  ButtonStyle _secondaryActionStyle() {
+    return OutlinedButton.styleFrom(
+      foregroundColor: Colors.white,
+      disabledForegroundColor: Colors.white38,
+      side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
+      backgroundColor: Colors.black.withValues(alpha: 0.35),
+      padding: const EdgeInsets.symmetric(vertical: 14),
     );
   }
 
@@ -677,7 +774,7 @@ class _TankCameraPageState extends State<TankCameraPage>
         SizedBox(width: 5),
         Flexible(
           child: Text(
-            'Live video stays on this phone. Photos save to your gallery.',
+            'Live video stays on this phone. Only analyzed images are sent.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white60, fontSize: 10.5),
           ),
@@ -762,8 +859,8 @@ class _TankCameraPageState extends State<TankCameraPage>
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Only this frame was sent to Gemini. The live video '
-                      'stays on this phone.',
+                      'Only the analyzed image was sent to Gemini. The live '
+                      'video stays on this phone.',
                       style: AppTheme.caption.copyWith(fontSize: 10.5),
                     ),
                   ),

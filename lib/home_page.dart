@@ -8,7 +8,7 @@ import 'app_theme.dart';
 import 'camera_source_sheet.dart';
 import 'first_run_permissions.dart';
 import 'models/cloud_models.dart';
-import 'remote_camera/cloud_remote_camera_page.dart';
+import 'remote_camera/remote_camera_scan_page.dart';
 import 'services/app_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/notification_scheduler.dart';
@@ -149,7 +149,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted || source == null) return;
     final page = switch (source) {
       CameraSource.thisPhone => const TankCameraPage(),
-      CameraSource.otherPhone => const CloudRemoteCameraPage(),
+      CameraSource.otherPhone => const RemoteCameraScanPage(),
     };
     Navigator.push(
       context,

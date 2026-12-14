@@ -24,7 +24,7 @@ Sensor summaries run privately on-device with Qwen3 0.6B, or through the Gemini 
 - **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and the last fish analysis when available.
 - **Provider switch** - choose On-device Qwen3 0.6B or the Gemini API in Settings. Gemini keys are stored in Android secure storage.
 - **Graceful fallback** - if Gemini has no key or the phone is offline, the app uses Qwen when it is installed. Invalid keys and quota errors are reported instead of silently switching.
-- **Live tank camera** - a high-resolution live phone-camera preview with **Analyze fish** and **Take photo** buttons. Gemini looks at one frame on request and reports visible fish, behaviour, health signs and water clarity; **Take photo** saves a still to your gallery without uploading it. Live video is never recorded or uploaded.
+- **Live tank camera** - a full-screen, high-resolution phone-camera preview with **Analyze fish** and **Take photo** overlays. Gemini looks at one frame on request and reports visible fish, behaviour, health signs and water clarity; **Take photo** saves a still to your gallery without uploading it. Live video is never recorded or uploaded.
 - **Notifications** - optional AI summary notifications at a chosen interval while the app is open, plus rule-based background tank alerts every 15 minutes.
 - **Demo mode** - a Settings toggle writes simulated sensor values to Firebase for development without hardware.
 - **No login UI** - the app silently creates or reuses a Firebase anonymous account.
@@ -161,7 +161,7 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 ### Tank camera
 
-Open **Tank camera** from the dashboard. The app asks for camera access and shows a high-resolution live preview from the back camera. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result lists visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
+Open **Tank camera** from the dashboard. The app asks for camera access and shows a full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
 
 Tap **Take photo** to save a still to the phone gallery without calling Gemini. Photos are named `aquasmart_<timestamp>` and can be used as normal gallery pictures.
 
@@ -304,7 +304,7 @@ flutter analyze
 flutter test
 ```
 
-The suite covers tank thresholds, prompt construction, fish analysis, photo capture, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 75 tests as of v2.5.
+The suite covers tank thresholds, prompt construction, fish analysis, photo capture, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 75 tests as of v2.6.
 
 Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, gallery saving, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
 

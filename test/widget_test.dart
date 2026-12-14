@@ -226,6 +226,9 @@ void main() {
     expect(find.text('LIVE'), findsOneWidget);
     expect(find.text('Analyze fish'), findsOneWidget);
     expect(find.text('Take photo'), findsOneWidget);
+    final preview = find.byKey(const Key('live-camera-preview'));
+    expect(preview, findsOneWidget);
+    expect(tester.getSize(preview), const Size(800, 1600));
     expect(
       find.text('Point at the fish, then analyze or take a photo.'),
       findsOneWidget,
@@ -305,7 +308,7 @@ void main() {
 
     expect(find.text('Add Gemini key to analyze'), findsOneWidget);
     expect(
-      find.textContaining('Fish analysis uses Gemini multimodal'),
+      find.textContaining('Fish analysis needs a Gemini key'),
       findsOneWidget,
     );
     expect(find.text('Settings'), findsOneWidget);

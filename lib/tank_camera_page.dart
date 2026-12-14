@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import 'app_theme.dart';
@@ -206,6 +207,7 @@ class _TankCameraPageState extends State<TankCameraPage>
         _analysis = analysis;
         _analyzing = false;
       });
+      await _openAnalysis(analysis);
     } on GeminiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -263,80 +265,47 @@ class _TankCameraPageState extends State<TankCameraPage>
     );
   }
 
+  Future<void> _openAnalysis(FishAnalysis analysis) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder: (context) => _analysisSheet(analysis),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.background,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            Text('Tank camera'),
-            Text(
-              'Live video - Gemini fish analysis',
-              style: TextStyle(
-                fontSize: 11,
-                color: AppTheme.lightText,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+            _previewSurface(),
+            Positioned(top: 0, left: 0, right: 0, child: _topBar()),
+            Positioned(left: 0, right: 0, bottom: 0, child: _bottomPanel()),
           ],
         ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          _previewCard(),
-          const SizedBox(height: 12),
-          _cameraActions(),
-          if (_keyChecked && !_hasKey) ...[
-            const SizedBox(height: 12),
-            _keyCard(),
-          ],
-          if (_photoError != null) ...[
-            const SizedBox(height: 12),
-            _errorCard(_photoError!),
-          ],
-          if (_analysisError != null) ...[
-            const SizedBox(height: 12),
-            _errorCard(_analysisError!),
-          ],
-          if (_analysis != null) ...[
-            const SizedBox(height: 12),
-            _analysisCard(_analysis!),
-          ],
-          const SizedBox(height: 12),
-          _privacyCard(),
-        ],
       ),
     );
   }
 
-  Widget _previewCard() {
-    return AppCard(
-      padding: const EdgeInsets.all(10),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: AspectRatio(
-          aspectRatio:
-              _phase == _CameraPhase.ready ? _camera.previewAspectRatio : 4 / 3,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_phase == _CameraPhase.ready)
-                _camera.buildPreview()
-              else
-                _cameraPlaceholder(),
-              if (_phase == _CameraPhase.ready) ...[
-                Positioned(top: 10, left: 10, child: _liveChip()),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _previewHint(),
-                ),
-              ],
-            ],
+  Widget _previewSurface() {
+    if (_phase != _CameraPhase.ready) return _cameraPlaceholder();
+    final aspectRatio = _camera.previewAspectRatio;
+    return SizedBox.expand(
+      key: const Key('live-camera-preview'),
+      child: ClipRect(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: aspectRatio * 1000,
+            height: 1000,
+            child: _camera.buildPreview(),
           ),
         ),
       ),
@@ -346,23 +315,23 @@ class _TankCameraPageState extends State<TankCameraPage>
   Widget _cameraPlaceholder() {
     if (_phase == _CameraPhase.starting) {
       return const ColoredBox(
-        color: AppTheme.darkerText,
+        color: Color(0xFF0B1418),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 22,
-                height: 22,
+                width: 24,
+                height: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   color: Colors.white,
                 ),
               ),
-              SizedBox(height: 10),
+              SizedBox(height: 12),
               Text(
                 'Starting live camera...',
-                style: TextStyle(color: Colors.white, fontSize: 12),
+                style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ],
           ),
@@ -370,42 +339,106 @@ class _TankCameraPageState extends State<TankCameraPage>
       );
     }
     return ColoredBox(
-      color: AppTheme.darkerText,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Symbols.no_photography,
-              color: Colors.white70,
-              size: 30,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Camera unavailable',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _cameraError ?? 'The live camera could not start.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
+      color: const Color(0xFF0B1418),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Symbols.no_photography,
                 color: Colors.white70,
-                fontSize: 11,
-                height: 1.35,
+                size: 34,
               ),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _startCamera,
-              child: const Text('Try again'),
-            ),
+              const SizedBox(height: 10),
+              const Text(
+                'Camera unavailable',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                _cameraError ?? 'The live camera could not start.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: _startCamera,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _topBar() {
+    final ready = _phase == _CameraPhase.ready;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.62),
+            Colors.transparent,
           ],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 28),
+          child: Row(
+            children: [
+              Material(
+                color: Colors.black.withValues(alpha: 0.4),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  tooltip: 'Back',
+                  color: Colors.white,
+                  icon: const Icon(Symbols.arrow_back),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tank camera',
+                      style: AppTheme.title.copyWith(
+                        color: Colors.white,
+                        fontSize: 19,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Live video - AI fish analysis',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (ready) _liveChip(),
+            ],
+          ),
         ),
       ),
     );
@@ -417,6 +450,7 @@ class _TankCameraPageState extends State<TankCameraPage>
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white24),
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
@@ -446,23 +480,128 @@ class _TankCameraPageState extends State<TankCameraPage>
     );
   }
 
-  Widget _previewHint() {
+  Widget _bottomPanel() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 26, 12, 10),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
             Colors.transparent,
-            Colors.black.withValues(alpha: 0.65),
+            Colors.black.withValues(alpha: 0.88),
           ],
         ),
       ),
-      child: const Text(
-        'Point at the fish, then analyze or take a photo.',
-        style: TextStyle(color: Colors.white, fontSize: 11),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 48, 16, 8),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_keyChecked && !_hasKey) ...[
+                  _keyBanner(),
+                  const SizedBox(height: 10),
+                ],
+                if (_analysis != null) ...[
+                  _lastAnalysisButton(),
+                  const SizedBox(height: 10),
+                ],
+                if (_photoError != null) ...[
+                  _errorBanner(_photoError!),
+                  const SizedBox(height: 10),
+                ],
+                if (_analysisError != null) ...[
+                  _errorBanner(_analysisError!),
+                  const SizedBox(height: 10),
+                ],
+                const Text(
+                  'Point at the fish, then analyze or take a photo.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                const SizedBox(height: 10),
+                _cameraActions(),
+                const SizedBox(height: 10),
+                _privacyLine(),
+              ],
+            ),
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _keyBanner() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Row(
+        children: [
+          const Icon(Symbols.key, size: 18, color: Color(0xFFFFCC80)),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Fish analysis needs a Gemini key.',
+              style: TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+          TextButton(
+            onPressed: _openSettings,
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            child: const Text('Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _errorBanner(String message) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.danger.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Symbols.error, size: 18, color: Colors.white),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lastAnalysisButton() {
+    return OutlinedButton.icon(
+      onPressed: () => _openAnalysis(_analysis!),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white,
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+        backgroundColor: Colors.black.withValues(alpha: 0.4),
+      ),
+      icon: const Icon(Symbols.auto_awesome, size: 18),
+      label: Text('Last analysis - ${_ago(_analysis!.analyzedAt)}'),
     );
   }
 
@@ -476,11 +615,21 @@ class _TankCameraPageState extends State<TankCameraPage>
           width: double.infinity,
           child: OutlinedButton.icon(
             onPressed: _canTakePhoto ? _takePhoto : null,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              disabledForegroundColor: Colors.white38,
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
+              backgroundColor: Colors.black.withValues(alpha: 0.35),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
             icon: _savingPhoto
                 ? const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Icon(Symbols.photo_camera, size: 19),
             label: Text(photoLabel),
@@ -502,11 +651,17 @@ class _TankCameraPageState extends State<TankCameraPage>
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: _canAnalyze ? _analyze : null,
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 15),
+        ),
         icon: _analyzing
             ? const SizedBox(
                 width: 16,
                 height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
               )
             : const Icon(Symbols.center_focus_strong, size: 19),
         label: Text(label),
@@ -514,122 +669,117 @@ class _TankCameraPageState extends State<TankCameraPage>
     );
   }
 
-  Widget _keyCard() {
-    return AppCard(
-      color: AppTheme.warningLight,
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          const Icon(Symbols.key, size: 18, color: AppTheme.warning),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Fish analysis uses Gemini multimodal. Add an API key in '
-              'Settings; the live video never leaves this phone.',
-              style: AppTheme.caption,
-            ),
+  Widget _privacyLine() {
+    return const Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Symbols.lock, size: 12, color: Colors.white60),
+        SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            'Live video stays on this phone. Photos save to your gallery.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white60, fontSize: 10.5),
           ),
-          TextButton(
-            onPressed: _openSettings,
-            child: const Text('Settings'),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _errorCard(String message) {
-    return AppCard(
-      color: AppTheme.dangerLight,
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Symbols.error, size: 18, color: AppTheme.danger),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTheme.caption.copyWith(color: AppTheme.darkText),
-            ),
-          ),
-        ],
+  Widget _analysisSheet(FishAnalysis analysis) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
-    );
-  }
-
-  Widget _analysisCard(FishAnalysis analysis) {
-    return AppCard(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Symbols.auto_awesome,
-                size: 18,
-                color: AppTheme.primary,
-              ),
-              const SizedBox(width: 8),
-              const Text('Fish analysis', style: AppTheme.title),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryLight,
-                  borderRadius: BorderRadius.circular(20),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
-                child: Text(
-                  'GEMINI',
-                  style: AppTheme.caption.copyWith(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w700,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  const Icon(
+                    Symbols.auto_awesome,
+                    size: 19,
                     color: AppTheme.primary,
                   ),
+                  const SizedBox(width: 8),
+                  const Text('Fish analysis', style: AppTheme.title),
+                  const Spacer(),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryLight,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'GEMINI',
+                      style: AppTheme.caption.copyWith(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${_ago(analysis.analyzedAt)}'
+                '${analysis.model.isEmpty ? '' : ' - ${analysis.model}'}',
+                style: AppTheme.caption.copyWith(fontSize: 11),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                analysis.text,
+                style: AppTheme.body2.copyWith(height: 1.5),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Symbols.lock,
+                    size: 14,
+                    color: AppTheme.success,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Only this frame was sent to Gemini. The live video '
+                      'stays on this phone.',
+                      style: AppTheme.caption.copyWith(fontSize: 10.5),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Back to camera'),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            '${_ago(analysis.analyzedAt)}'
-            '${analysis.model.isEmpty ? '' : ' - ${analysis.model}'}',
-            style: AppTheme.caption.copyWith(fontSize: 11),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            analysis.text,
-            style: AppTheme.body2.copyWith(height: 1.5),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Only this frame was sent to Gemini. The live video stays on '
-            'this phone.',
-            style: AppTheme.caption.copyWith(fontSize: 10.5),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _privacyCard() {
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Symbols.lock, size: 17, color: AppTheme.success),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'The live preview stays on this phone. Taking a photo saves it '
-              'to your gallery. One frame is sent to Gemini only when you tap '
-              'Analyze fish.',
-              style: AppTheme.caption.copyWith(height: 1.4),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

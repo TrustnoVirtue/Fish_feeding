@@ -42,6 +42,7 @@ class _CloudRemoteCameraPageState extends State<CloudRemoteCameraPage> {
   MediaStream? _remoteStream;
   String? _uid;
   String? _cameraKey;
+  CameraRelay _relay = const CameraRelay();
   String? _error;
   String? _answeredSessionId;
   FishAnalysis? _lastAnalysis;
@@ -73,10 +74,12 @@ class _CloudRemoteCameraPageState extends State<CloudRemoteCameraPage> {
     try {
       final user = await AuthService().ensureSignedIn();
       final key = await _keyStore.read();
+      final relay = await _keyStore.readRelay();
       if (!mounted) return;
       setState(() {
         _uid = user.uid;
         _cameraKey = key;
+        _relay = relay;
         _loading = false;
       });
       if (key != null) await _openRoom(user.uid, key);
@@ -165,7 +168,9 @@ class _CloudRemoteCameraPageState extends State<CloudRemoteCameraPage> {
         await _renderer.initialize();
         _rendererReady = true;
       }
-      final peer = await createPeerConnection(peerConfiguration);
+      final peer = await createPeerConnection(
+        peerConfigurationWith(_relay.iceServers),
+      );
       if (_disposed || _session?.sessionId != session.sessionId) {
         await peer.dispose();
         return;
@@ -297,11 +302,127 @@ class _CloudRemoteCameraPageState extends State<CloudRemoteCameraPage> {
     if (mounted) await _showSetupSheet();
   }
 
+  Future<void> _configureRelay() async {
+    final urlController = TextEditingController(text: _relay.url);
+    final userController = TextEditingController(text: _relay.username);
+    final passController = TextEditingController(text: _relay.credential);
+    String? error;
+    final saved = await showDialog<CameraRelay>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('TURN relay'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'A relay is only needed when the two networks cannot '
+                    'connect directly. Leave it empty to use STUN only.',
+                    style: TextStyle(fontSize: 12.5, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: urlController,
+                    decoration: const InputDecoration(
+                      labelText: 'TURN URL',
+                      hintText: 'turn:host:3478',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: userController,
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Credential',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        color: AppTheme.danger,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final url = urlController.text.trim();
+                  final username = userController.text.trim();
+                  final credential = passController.text.trim();
+                  if (url.isNotEmpty &&
+                      !url.startsWith('turn:') &&
+                      !url.startsWith('turns:')) {
+                    setDialogState(
+                      () => error = 'The relay URL must start with turn:.',
+                    );
+                    return;
+                  }
+                  if ((username.isEmpty) != (credential.isEmpty)) {
+                    setDialogState(
+                      () => error = 'Enter both the username and credential, '
+                          'or leave both empty.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogContext).pop(
+                    CameraRelay(
+                      url: url,
+                      username: username,
+                      credential: credential,
+                    ),
+                  );
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    urlController.dispose();
+    userController.dispose();
+    passController.dispose();
+    if (saved == null || !mounted) return;
+    await _keyStore.writeRelay(saved);
+    if (!mounted) return;
+    setState(() => _relay = saved);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Relay saved. Restart the livestream on AquaCam.'),
+      ),
+    );
+    await _showSetupSheet();
+  }
+
   Future<void> _copySetupCode() async {
     final uid = _uid;
     final key = _cameraKey;
     if (uid == null || key == null) return;
-    final access = CameraAccess(tankId: uid, cameraKey: key);
+    final access = CameraAccess(
+      tankId: uid,
+      cameraKey: key,
+      relay: _relay,
+    );
     await Clipboard.setData(ClipboardData(text: access.setupCode));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -362,7 +483,58 @@ class _CloudRemoteCameraPageState extends State<CloudRemoteCameraPage> {
                   key,
                   style: AppTheme.body2.copyWith(fontFamily: 'monospace'),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 6),
+                Text(
+                  'Room fingerprint: '
+                  '${CameraAccess(tankId: uid, cameraKey: key).fingerprint}',
+                  style: AppTheme.caption.copyWith(fontFamily: 'monospace'),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.background,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Symbols.vpn_lock,
+                        size: 20,
+                        color: _relay.isConfigured
+                            ? AppTheme.success
+                            : AppTheme.lightText,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Relay (TURN)',
+                              style: AppTheme.title.copyWith(fontSize: 13),
+                            ),
+                            Text(
+                              _relay.isConfigured
+                                  ? 'Configured - helps on strict networks'
+                                  : 'Not set - STUN only',
+                              style: AppTheme.caption.copyWith(fontSize: 10.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          unawaited(_configureRelay());
+                        },
+                        child: Text(_relay.isConfigured ? 'Change' : 'Add'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(

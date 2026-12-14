@@ -2,15 +2,28 @@ import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+const List<Map<String, String>> stunIceServers = [
+  {'urls': 'stun:stun.l.google.com:19302'},
+  {'urls': 'stun:stun1.l.google.com:19302'},
+];
+
 const Map<String, dynamic> peerConfiguration = {
-  'iceServers': <Map<String, dynamic>>[
-    {'urls': 'stun:stun.l.google.com:19302'},
-    {'urls': 'stun:stun1.l.google.com:19302'},
-  ],
+  'iceServers': stunIceServers,
   'sdpSemantics': 'unified-plan',
   'bundlePolicy': 'max-bundle',
   'rtcpMuxPolicy': 'require',
 };
+
+Map<String, dynamic> peerConfigurationWith(
+  Iterable<Map<String, String>> iceServers,
+) {
+  return {
+    'iceServers': iceServers.toList(),
+    'sdpSemantics': 'unified-plan',
+    'bundlePolicy': 'max-bundle',
+    'rtcpMuxPolicy': 'require',
+  };
+}
 
 Future<RTCSessionDescription> waitForIce(
   RTCPeerConnection peer, {

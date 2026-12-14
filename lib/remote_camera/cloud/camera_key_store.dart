@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'camera_access.dart';
@@ -7,6 +9,7 @@ class CameraKeyStore {
       : _storage = storage ?? const FlutterSecureStorage();
 
   static const String _cameraKey = 'aquasmart_camera_key';
+  static const String _relayKey = 'aquasmart_camera_relay';
 
   final FlutterSecureStorage _storage;
 
@@ -30,5 +33,31 @@ class CameraKeyStore {
     return key;
   }
 
-  Future<void> clear() => _storage.delete(key: _cameraKey);
+  Future<CameraRelay> readRelay() async {
+    try {
+      final raw = await _storage.read(key: _relayKey);
+      if (raw == null || raw.trim().isEmpty) return const CameraRelay();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const CameraRelay();
+      return CameraRelay.fromJson(decoded);
+    } catch (_) {
+      return const CameraRelay();
+    }
+  }
+
+  Future<void> writeRelay(CameraRelay relay) async {
+    if (!relay.isConfigured) {
+      await _storage.delete(key: _relayKey);
+      return;
+    }
+    await _storage.write(
+      key: _relayKey,
+      value: jsonEncode(relay.toJson()),
+    );
+  }
+
+  Future<void> clear() async {
+    await _storage.delete(key: _cameraKey);
+    await _storage.delete(key: _relayKey);
+  }
 }

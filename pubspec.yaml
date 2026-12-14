@@ -2,7 +2,7 @@ name: thesis_app_fish
 description: "AquaSmart - IoT fish tank monitoring."
 publish_to: 'none'
 
-version: 2.8.0+13
+version: 2.9.0+14
 
 environment:
   sdk: ">=3.0.0 <4.0.0"

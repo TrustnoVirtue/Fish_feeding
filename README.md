@@ -200,7 +200,7 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 Tap **Open live camera** on the dashboard. A sheet asks whether to use **This phone** or **Remote camera**. This phone opens the full-screen, high-resolution live preview from the back camera, with a translucent top bar and controls over the bottom of the frame. The preview is scaled to cover the screen while preserving the camera's aspect ratio, so video is cropped rather than stretched. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result opens in a bottom sheet listing visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
 
-Remote camera opens the cloud viewer. On first use, create a camera key and copy the setup code into AquaCam on the camera phone. Tap **Start livestream** there. If another camera session is already active, AquaCam asks whether to override it or cancel. AquaSmart discovers the active session and connects automatically over WebRTC; Firebase RTDB carries only session state and SDP/ICE signaling. STUN is configured, but without TURN some mobile or carrier-grade NAT networks can block the video. The same-Wi-Fi QR option remains available inside the camera setup.
+Remote camera opens the cloud viewer. On first use, create a camera key and copy the setup code into AquaCam on the camera phone. Tap **Start livestream** there. If another camera session is already active, AquaCam asks whether to override it or cancel. AquaSmart discovers the active session and connects automatically over WebRTC; Firebase RTDB carries only session state and SDP/ICE signaling. STUN is configured by default; if the two networks cannot connect directly, add TURN relay credentials in the camera setup sheet before copying the setup code. The same-Wi-Fi QR option remains available inside the camera setup.
 
 Tap **Gallery** to pick an existing photo from the phone gallery and send that image to Gemini for the same analysis. Cancel the picker to return to the live preview. Tap **Take photo** to save a still to the phone gallery without calling Gemini. Photos are named `aquasmart_<timestamp>` and can be used as normal gallery pictures.
 
@@ -352,7 +352,7 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 - Anonymous Authentication plus owner-only RTDB rules (`auth.uid == $uid`).
 - The Gemini API key lives in Android secure storage (`flutter_secure_storage`), excluded from backups. It is never logged or committed.
 - Qwen inference stays on the device. Gemini summaries send text (sensor readings and the last fish analysis) to Google. Tapping **Analyze fish** sends one camera frame to Gemini, and **Gallery** sends only the photo you choose; the live video is never uploaded.
-- The remote camera uses WebRTC with STUN. Firebase RTDB carries only the active-session record and SDP/ICE signaling inside a room derived from the Tank ID + camera key; Firebase does not carry or store the video. No TURN relay is configured yet. The camera key is a bearer secret: anyone with both values can view or override the stream.
+- The remote camera uses WebRTC with STUN and optional TURN. Firebase RTDB carries only the active-session record and SDP/ICE signaling inside a room derived from the Tank ID + camera key; Firebase does not carry or store the video. The camera key is a bearer secret: anyone with both values can view or override the stream.
 - **Take photo** writes the still to your gallery on the phone and does not upload it. Only the fish-analysis text and timestamp are persisted by the app; camera frames are not otherwise stored, and no video is recorded.
 - The published APK is a debug-signed demo build, not Play Store-ready.
 
@@ -363,7 +363,7 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 | Sensor cards show `N/A` or stale | ESP32 is publishing, the UID matches **Settings > Tank ID**, and readings are newer than 2 minutes |
 | Camera does not open | Grant camera permission in Android Settings, close other camera apps, and retry |
 | Remote camera will not connect | Both phones online, AquaCam showing **Start livestream**, the Tank ID + camera key match on both apps, and the `cameraRooms` rules are applied |
-| Remote video never appears | STUN-only may fail on some mobile/CGNAT networks; try another network or add a TURN relay |
+| Remote video never appears | Connect the phones to networks that allow direct WebRTC, or add TURN relay credentials in the camera setup |
 | Firebase says permission denied | Add the `cameraRooms` rules shown under Getting started |
 | Pairing QR is not recognized | Scan the QR from AquaCam's same-Wi-Fi host screen, not an unrelated QR code |
 | Photo is not in the gallery | Grant photo-library access on iOS, check free storage, and confirm the save confirmation appears |

@@ -75,12 +75,20 @@ void main() {
   test('cloud camera setup code round-trips', () {
     const tankId = 'tank-123';
     const key = '0123456789abcdef0123456789abcdef';
+    const relay = CameraRelay(
+      url: 'turns:relay.example:5349',
+      username: 'relay-user',
+      credential: 'relay-pass',
+    );
     final decoded = CameraAccess.decodeSetupCode(
-      encodeCameraSetup(tankId, key),
+      encodeCameraSetup(tankId, key, relay: relay),
     );
 
     expect(decoded.tankId, tankId);
     expect(decoded.cameraKey, key);
+    expect(decoded.relay.url, relay.url);
+    expect(decoded.relay.username, relay.username);
+    expect(decoded.relay.credential, relay.credential);
   });
 
   test('cloud camera room id matches the host derivation', () {

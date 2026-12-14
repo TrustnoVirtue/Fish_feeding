@@ -92,6 +92,6 @@ void main() {
 
     expect(find.text('Open live camera'), findsOneWidget);
     expect(find.text('This phone'), findsOneWidget);
-    expect(find.text('Other phone'), findsOneWidget);
+    expect(find.text('Remote camera'), findsOneWidget);
   });
 }

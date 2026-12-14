@@ -63,7 +63,7 @@ class _CameraSourceSheet extends StatelessWidget {
               icon: Symbols.qr_code_scanner,
               accent: AppTheme.accent,
               accentBackground: AppTheme.accentLight,
-              title: 'Other phone',
+              title: 'Remote camera',
               subtitle: 'Scan the QR code shown by the camera phone.',
               onTap: () => Navigator.of(context).pop(CameraSource.otherPhone),
             ),

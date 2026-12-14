@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 const Map<String, dynamic> peerConfiguration = {
-  'iceServers': <Map<String, String>>[],
+  'iceServers': <Map<String, dynamic>>[
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
+  ],
   'sdpSemantics': 'unified-plan',
   'bundlePolicy': 'max-bundle',
   'rtcpMuxPolicy': 'require',
@@ -11,7 +14,7 @@ const Map<String, dynamic> peerConfiguration = {
 
 Future<RTCSessionDescription> waitForIce(
   RTCPeerConnection peer, {
-  Duration timeout = const Duration(seconds: 4),
+  Duration timeout = const Duration(seconds: 8),
 }) async {
   final state = await peer.getIceGatheringState();
   if (state != RTCIceGatheringState.RTCIceGatheringStateComplete) {

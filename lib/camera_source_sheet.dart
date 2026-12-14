@@ -60,11 +60,11 @@ class _CameraSourceSheet extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             _option(
-              icon: Symbols.qr_code_scanner,
+              icon: Symbols.linked_camera,
               accent: AppTheme.accent,
               accentBackground: AppTheme.accentLight,
               title: 'Remote camera',
-              subtitle: 'Scan the QR code shown by the camera phone.',
+              subtitle: 'Connect to the camera on another phone.',
               onTap: () => Navigator.of(context).pop(CameraSource.otherPhone),
             ),
             const SizedBox(height: 16),
@@ -75,7 +75,7 @@ class _CameraSourceSheet extends StatelessWidget {
                 SizedBox(width: 5),
                 Flexible(
                   child: Text(
-                    'Remote video stays between the two phones on your network.',
+                    'Video is peer-to-peer; pairing only shares connection details.',
                     textAlign: TextAlign.center,
                     style: AppTheme.caption,
                   ),

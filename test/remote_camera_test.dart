@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:thesis_app_fish/app_theme.dart';
 import 'package:thesis_app_fish/camera_source_sheet.dart';
 import 'package:thesis_app_fish/remote_camera/captured_frame.dart';
+import 'package:thesis_app_fish/remote_camera/cloud/camera_access.dart';
+import 'package:thesis_app_fish/remote_camera/cloud/cloud_camera_room.dart';
 import 'package:thesis_app_fish/remote_camera/pairing_payload.dart';
 import 'package:thesis_app_fish/remote_camera/signal_message.dart';
 
@@ -67,6 +69,67 @@ void main() {
     expect(
       () => capturedFrameFromBytes(Uint8List.fromList([1, 2, 3])),
       throwsA(isA<CapturedFrameException>()),
+    );
+  });
+
+  test('cloud camera setup code round-trips', () {
+    const tankId = 'tank-123';
+    const key = '0123456789abcdef0123456789abcdef';
+    final decoded = CameraAccess.decodeSetupCode(
+      encodeCameraSetup(tankId, key),
+    );
+
+    expect(decoded.tankId, tankId);
+    expect(decoded.cameraKey, key);
+  });
+
+  test('cloud camera room id matches the host derivation', () {
+    expect(
+      cameraRoomId(
+        tankId: 'tank-123',
+        cameraKey: '0123456789abcdef0123456789abcdef',
+      ),
+      'eMuJ9XdBaviNXLZPQ5y4Ghvakat-1XEDeMLL4gFr2AY',
+    );
+  });
+
+  test('cloud camera session freshness expires', () {
+    final now = DateTime(2026, 12, 14, 10);
+    final heartbeat =
+        now.subtract(const Duration(seconds: 5)).millisecondsSinceEpoch;
+    final session = CloudCameraSession(
+      sessionId: 'session',
+      hostId: 'host',
+      hostName: 'Camera',
+      startedAt: heartbeat,
+      heartbeatAt: heartbeat,
+    );
+
+    expect(session.isFresh(now: now), isTrue);
+    expect(
+      session.isFresh(now: now.add(const Duration(seconds: 30))),
+      isFalse,
+    );
+    final next = CloudCameraSession(
+      sessionId: 'next',
+      hostId: 'other-host',
+      hostName: 'Other camera',
+      startedAt: heartbeat,
+      heartbeatAt: heartbeat,
+    );
+    expect(
+      canClaimCameraSession(next: next, existing: session, now: now),
+      isFalse,
+    );
+    expect(
+      canClaimCameraSession(
+        next: next,
+        existing: session,
+        override: true,
+        replaceSessionId: 'session',
+        now: now,
+      ),
+      isTrue,
     );
   });
 

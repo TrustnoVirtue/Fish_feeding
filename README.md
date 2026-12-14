@@ -1,6 +1,6 @@
 # AquaSmart
 
-**IoT fish tank monitoring for Android** - live ESP32 sensor data, phone-camera tank photos, and AI tank summaries from an on-device model or Gemini.
+**IoT fish tank monitoring for Android** - live ESP32 sensor data, a live phone-camera view with Gemini fish analysis, and AI tank summaries from an on-device model or Gemini.
 
 [![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20RTDB-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com)
@@ -13,43 +13,44 @@
 
 ## Overview
 
-AquaSmart is a thesis project for monitoring a freshwater aquarium. An ESP32 node publishes temperature, pH and turbidity to Firebase Realtime Database. The Flutter app streams those values into a status dashboard and uses them - plus visual indicators from your last phone photo - to generate short, actionable summaries.
+AquaSmart is a thesis project for monitoring a freshwater aquarium. An ESP32 node publishes temperature, pH and turbidity to Firebase Realtime Database. The Flutter app streams those values into a status dashboard and uses them - plus the last Gemini fish analysis - to generate short, actionable summaries.
 
-Summaries run privately on-device with Qwen3 0.6B, or through the Gemini API when the user supplies an API key. The feeder UI is intentionally disabled: feeder and alert database paths remain for the ESP32 contract, but the current release is sensors-only.
+Sensor summaries run privately on-device with Qwen3 0.6B, or through the Gemini API when the user supplies an API key. Fish analysis uses Gemini multimodal on one frame at a time and requires a Gemini key. The feeder UI is intentionally disabled: feeder and alert database paths remain for the ESP32 contract, but the current release is sensors-only.
 
 ## Features
 
 - **Live dashboard** - temperature with sparkline, pH, turbidity, and an overall tank status.
 - **Honest status model** - thresholds, stale-reading detection, and `N/A` for missing sensors instead of invented values.
-- **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and optional phone-photo indicators.
+- **AI summaries** - a bottom-sheet tank insight generated from sensor history, current readings, status, and the last fish analysis when available.
 - **Provider switch** - choose On-device Qwen3 0.6B or the Gemini API in Settings. Gemini keys are stored in Android secure storage.
 - **Graceful fallback** - if Gemini has no key or the phone is offline, the app uses Qwen when it is installed. Invalid keys and quota errors are reported instead of silently switching.
-- **Tank camera** - open your phone camera, take a tank photo, and review the simple visual indicators used by the AI. The photo stays on the device.
+- **Live tank camera** - a live phone-camera preview with an **Analyze fish** button. Gemini looks at one frame and reports visible fish, behaviour, health signs and water clarity; the live video is never recorded or uploaded.
 - **Notifications** - optional AI summary notifications at a chosen interval while the app is open, plus rule-based background tank alerts every 15 minutes.
 - **Demo mode** - a Settings toggle writes simulated sensor values to Firebase for development without hardware.
 - **No login UI** - the app silently creates or reuses a Firebase anonymous account.
-- **First-run setup** - a one-time sheet asks for notification permission and explains that the tank camera opens only when you take a photo.
+- **First-run setup** - a one-time sheet asks for notification permission and explains that a single camera frame is sent to Gemini only when you tap Analyze fish.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   ESP32[ESP32 sensors] --> RTDB[(Firebase RTDB)]
-  PHONE[Phone camera] --> APP
-  RTDB --> APP[Flutter app]
+  PHONE[Live phone camera] --> APP[Flutter app]
+  RTDB --> APP
   APP --> QWEN[Qwen3 0.6B on-device]
-  APP -. optional .-> GEMINI[Gemini API]
+  APP -. summary text .-> GEMINI[Gemini API]
+  APP -. one analyzed frame .-> GEMINI
   APP --> NOTIF[Local notifications]
   WM[WorkManager] --> RTDB
 ```
 
 | Layer | Responsibility |
 | --- | --- |
-| Flutter UI | Dashboard, camera screen, AI sheet, settings |
-| App services | Anonymous auth, RTDB streams, phone-photo analysis, AI provider routing, notifications |
+| Flutter UI | Dashboard, live camera, AI sheet, settings |
+| App services | Anonymous auth, RTDB streams, live-camera frame analysis, AI provider routing, notifications |
 | Firebase | Anonymous Authentication and Realtime Database |
 | Edge hardware | ESP32 sensor node |
-| AI | Qwen3 0.6B (LiteRT-LM, offline) or Gemini API (cloud, user key) |
+| AI | Qwen3 0.6B (LiteRT-LM, offline summaries) or Gemini API (cloud summaries and multimodal fish analysis) |
 
 ## Repository layout
 
@@ -59,25 +60,26 @@ lib/
   home_page.dart                Dashboard, sensor cards, AI orb, camera entry
   ai_summary_sheet.dart         AI insight bottom sheet and provider states
   settings_page.dart            AI provider, intervals, demo sensors, Tank ID
-  tank_camera_page.dart         Phone camera capture and AI indicators
+  tank_camera_page.dart         Live camera preview and Gemini fish analysis
   water_status.dart             Water-status screen
   app_theme.dart                Colors, typography, shared card styles
   models/
     cloud_models.dart           Sensor readings and dormant feeder/alert models
+    fish_analysis.dart          Persisted camera analysis text and timestamp
     rtdb_schema.dart            Realtime Database path constants
   services/
     auth_service.dart           Silent anonymous sign-in
     rtdb_service.dart           Sensor streams, history, persistence
     tank_status.dart            Thresholds, stale detection, status signature
-    summary_data.dart           Collects sensor + last-photo data for the AI
+    summary_data.dart           Collects sensor + last fish-analysis data for the AI
     summary_snapshot.dart       Builds the AI prompt
     ai_prompt.dart              Shared system instruction
     ai_summary_service.dart     Qwen/Gemini selection and fallback
     local_ai_service.dart       Qwen model install and inference
-    gemini_service.dart         Gemini REST client (SSE streaming)
+    gemini_service.dart         Gemini REST client (text and inline image)
     api_key_store.dart          Secure Gemini key storage
-    camera_analysis.dart        Image indicators from phone photos
-    phone_camera_service.dart   Phone camera capture
+    live_camera_service.dart    Camera preview, lifecycle and frame capture
+    fish_analysis_service.dart  Fish prompt and Gemini multimodal call
     notification_service.dart   Android channels and local notifications
     notification_scheduler.dart Foreground AI summary timer
     background_tasks.dart       WorkManager threshold alerts
@@ -86,7 +88,7 @@ lib/
 test/
   tank_status_test.dart
   summary_snapshot_test.dart
-  camera_analysis_test.dart
+  fish_analysis_service_test.dart
   gemini_service_test.dart
   ai_summary_service_test.dart
   widget_test.dart
@@ -101,6 +103,7 @@ test/
 - Flutter SDK with Dart 3
 - Android SDK (the project targets Android 11+, `minSdk 30`)
 - A Firebase project with Anonymous Authentication and Realtime Database
+- A Gemini API key for fish analysis
 - Optional: an ESP32 sensor node
 
 ### Firebase setup
@@ -157,7 +160,9 @@ The Gemini key is kept in Android secure storage and is never written to the APK
 
 ### Tank camera
 
-No camera setup is required. Open **Tank camera** from the dashboard and tap **Open camera** to take a photo with your phone. The app keeps only simple indicators (brightness, contrast, sharpness, RGB means, green cast) for AI summaries. The photo itself stays on the device and is never uploaded.
+Open **Tank camera** from the dashboard. The app asks for camera access and shows a live preview from the back camera. Tap **Analyze fish** to capture one JPEG frame and send it to Gemini. The result lists visible fish, behaviour and health signs, water clarity, and suggested actions. Species are reported only when distinctive, and the model must state when the frame is unclear.
+
+Fish analysis needs a Gemini API key. The live preview stays on the phone; only the frame you analyze is uploaded. The photo is not saved to the gallery, and no video is recorded or streamed. The last analysis text is stored locally so sensor summaries can reference it.
 
 ### Demo sensors
 
@@ -220,14 +225,18 @@ Readings older than 2 minutes are marked stale. These are freshwater community d
 
 ## AI pipeline
 
-1. `SummaryDataCollector` reads temperature history plus current pH and turbidity from RTDB, and loads the indicators from the most recent tank photo stored on the phone.
-2. `SummarySnapshot.toPrompt()` builds a bounded prompt that includes only supplied numbers, the tank status, and optional phone-photo indicators. It asks for Overview / Temperature / pH / Turbidity / Recommended actions in under 180 words.
+1. `SummaryDataCollector` reads temperature history plus current pH and turbidity from RTDB, and loads the last fish analysis stored on the phone.
+2. `SummarySnapshot.toPrompt()` builds a bounded prompt that includes only supplied numbers, the tank status, and the last fish analysis with its age. It asks for Overview / Temperature / pH / Turbidity / Recommended actions in under 180 words.
 3. `AiSummaryService` routes to the selected provider:
    - **Qwen** runs through `LocalAiService` (LiteRT-LM). The runtime initializes lazily on first use, not at app startup.
    - **Gemini** runs through `GeminiService`, which streams SSE tokens into the sheet and uses a non-streaming request for notifications.
 4. On a network, timeout, server, or missing-key failure, the service falls back to Qwen if the model is installed. Auth, model-not-found, blocked-prompt, and quota errors are surfaced to the user.
 
-Tank photos are **not** sent to a vision model. `CameraAnalyzer` extracts brightness, contrast, sharpness, RGB means, and green cast from the photo; the text model reasons over those indicators. It never claims to identify fish or objects. The same indicators are sent to Gemini as text - the photo itself is not uploaded. True image understanding would require a separate multimodal model.
+### Fish analysis
+
+Tapping **Analyze fish** grabs one frame from the live camera and calls Gemini multimodal with `inline_data`. The prompt asks for visible fish count and description, behaviour and visible health signs, water/environment clues, and at most three actions. It explicitly forbids inventing fish or diagnosing disease. The result is shown on the camera page and persisted as the last fish analysis for summaries.
+
+Qwen is text-only and cannot inspect frames. Without a Gemini key, the app shows the live preview and points to Settings; it does not pretend to identify fish. Frame analysis is on demand, not continuous, to limit quota use. The live video is never streamed to Gemini.
 
 ## ESP32 integration
 
@@ -292,16 +301,16 @@ flutter analyze
 flutter test
 ```
 
-The suite covers tank thresholds, prompt construction, phone-photo analysis, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 74 tests as of v2.3.
+The suite covers tank thresholds, prompt construction, fish analysis, the Gemini client, provider fallback, first-run permissions, widget states, security checks, and Android manifest configuration - 73 tests as of v2.4.
 
-Host tests do not launch an emulator. Notification permission, WorkManager execution, phone camera capture, secure storage, and a live Gemini key must be smoke-tested on a real Android device.
+Host tests do not launch an emulator. Notification permission, WorkManager execution, live camera preview, Gemini fish analysis, secure storage, and a live API key must be smoke-tested on a real Android device.
 
 ## Security and privacy
 
 - Anonymous Authentication plus owner-only RTDB rules (`auth.uid == $uid`).
 - The Gemini API key lives in Android secure storage (`flutter_secure_storage`), excluded from backups. It is never logged or committed.
-- Qwen inference stays on the device. Selecting Gemini sends the text prompt (sensor readings and phone-photo indicators) to Google; the photo is not uploaded.
-- Tank photos are captured on demand and processed locally. Only the derived indicators are persisted for summaries.
+- Qwen inference stays on the device. Gemini summaries send text (sensor readings and the last fish analysis) to Google. Tapping **Analyze fish** sends one camera frame to Gemini; the live video is never uploaded.
+- Only the fish-analysis text and timestamp are persisted locally. Camera frames are not saved, and no video is recorded.
 - The published APK is a debug-signed demo build, not Play Store-ready.
 
 ## Troubleshooting
@@ -309,7 +318,8 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 | Symptom | Check |
 | --- | --- |
 | Sensor cards show `N/A` or stale | ESP32 is publishing, the UID matches **Settings > Tank ID**, and readings are newer than 2 minutes |
-| Camera does not open | Allow camera access for the system camera app, check that a camera app is installed, and free device storage |
+| Camera does not open | Grant camera permission in Android Settings, close other camera apps, and retry |
+| Fish analysis says no Gemini key | Add a key in Settings; camera summaries require Gemini multimodal |
 | Gemini errors | Key saved, **Test** succeeds, model ID is valid, and the free-tier quota is not exhausted |
 | AI summary uses Qwen unexpectedly | Expected fallback when Gemini has no key or the phone is offline |
 | Background alerts do not arrive | Notification permission granted and battery optimization is not killing WorkManager |
@@ -318,7 +328,7 @@ Host tests do not launch an emulator. Notification permission, WorkManager execu
 ## Roadmap
 
 - Re-enable feeder controls and the ESP32 command poll.
-- Add a true multimodal model for optional photo understanding.
+- Add optional continuous frame sampling with a clear cost/pause control.
 - Species-specific threshold profiles.
 - Play Store signing and distribution.
 

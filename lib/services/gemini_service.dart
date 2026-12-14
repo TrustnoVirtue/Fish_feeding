@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -48,13 +49,46 @@ class GeminiService {
   final ApiKeyStore _keyStore;
   final Duration timeout;
 
-  Future<bool> hasKey() async =>
-      (await _keyStore.readGeminiKey()) != null;
+  Future<bool> hasKey() async => (await _keyStore.readGeminiKey()) != null;
 
   Future<String> generate(
     String prompt, {
     required String model,
     int maxOutputTokens = 700,
+  }) =>
+      _generate(prompt, model: model, maxOutputTokens: maxOutputTokens);
+
+  Future<String> generateWithImage(
+    Uint8List imageBytes, {
+    required String mimeType,
+    required String prompt,
+    required String model,
+    String? systemInstruction,
+    int maxOutputTokens = 600,
+  }) {
+    if (imageBytes.isEmpty) {
+      throw const GeminiException(
+        GeminiErrorKind.badRequest,
+        'The camera frame was empty.',
+      );
+    }
+    return _generate(
+      prompt,
+      model: model,
+      maxOutputTokens: maxOutputTokens,
+      imageBytes: imageBytes,
+      mimeType: mimeType,
+      systemInstruction: systemInstruction,
+    );
+  }
+
+  Future<String> _generate(
+    String prompt, {
+    required String model,
+    required int maxOutputTokens,
+    Uint8List? imageBytes,
+    String? mimeType,
+    String? systemInstruction,
   }) async {
     final key = await _key();
     final uri = Uri.https(
@@ -66,7 +100,15 @@ class GeminiService {
           .post(
             uri,
             headers: _headers(key),
-            body: jsonEncode(_body(prompt, maxOutputTokens)),
+            body: jsonEncode(
+              _body(
+                prompt,
+                maxOutputTokens,
+                imageBytes: imageBytes,
+                mimeType: mimeType,
+                systemInstruction: systemInstruction,
+              ),
+            ),
           )
           .timeout(timeout);
       if (response.statusCode != 200) {
@@ -164,8 +206,7 @@ class GeminiService {
     return buffer.toString().trim();
   }
 
-  Future<String> testConnection({required String model}) =>
-      generate(
+  Future<String> testConnection({required String model}) => generate(
         'Reply with the single word: OK',
         model: model,
         maxOutputTokens: 16,
@@ -191,16 +232,30 @@ class GeminiService {
         'content-type': 'application/json',
       };
 
-  Map<String, Object> _body(String prompt, int maxOutputTokens) => {
+  Map<String, Object> _body(
+    String prompt,
+    int maxOutputTokens, {
+    Uint8List? imageBytes,
+    String? mimeType,
+    String? systemInstruction,
+  }) =>
+      {
         'systemInstruction': {
           'parts': [
-            {'text': AiPrompt.systemInstruction},
+            {'text': systemInstruction ?? AiPrompt.systemInstruction},
           ],
         },
         'contents': [
           {
             'role': 'user',
             'parts': [
+              if (imageBytes != null)
+                {
+                  'inline_data': {
+                    'mime_type': mimeType ?? 'image/jpeg',
+                    'data': base64Encode(imageBytes),
+                  },
+                },
               {'text': prompt},
             ],
           },
@@ -213,8 +268,7 @@ class GeminiService {
 
   String _normalizeModel(String model) {
     final trimmed = model.trim();
-    if (trimmed.isEmpty ||
-        !RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(trimmed)) {
+    if (trimmed.isEmpty || !RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(trimmed)) {
       throw const GeminiException(
         GeminiErrorKind.badRequest,
         'Enter a valid Gemini model ID.',

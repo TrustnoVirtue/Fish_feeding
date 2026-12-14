@@ -5,8 +5,8 @@ import 'app_theme.dart';
 import 'services/notification_service.dart';
 
 /// First-run permission prompt. Notifications are the only runtime permission
-/// the app requests; the tank camera opens the system camera only when the user
-/// takes a photo, so no camera permission is requested up front.
+/// the app asks for up front; the live tank camera requests camera access when
+/// the camera screen opens.
 Future<void> showFirstRunPermissions(
   BuildContext context, {
   Future<bool> Function()? notificationsEnabled,
@@ -183,14 +183,14 @@ class _FirstRunPermissionsSheetState extends State<FirstRunPermissionsSheet> {
               ),
               const SizedBox(height: 10),
               _permissionCard(
-                icon: Symbols.photo_camera,
+                icon: Symbols.videocam,
                 title: 'Tank camera',
                 status: 'ON DEMAND',
                 statusColor: AppTheme.primary,
                 statusBackground: AppTheme.primaryLight,
-                description: 'Opens your phone camera only when you take a '
-                    'tank photo. The photo stays on this device; summaries use '
-                    'simple visual indicators.',
+                description: 'Opens a live camera only when you view the '
+                    'tank. AI fish analysis sends one frame to Gemini when '
+                    'you tap Analyze; the live video stays on this phone.',
               ),
               const SizedBox(height: 10),
               _permissionCard(

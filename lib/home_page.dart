@@ -314,7 +314,7 @@ class _HomePageState extends State<HomePage> {
                                     borderRadius: BorderRadius.circular(11),
                                   ),
                                   child: const Icon(
-                                    Symbols.photo_camera,
+                                    Symbols.videocam,
                                     size: 18,
                                     color: AppTheme.primary,
                                   ),
@@ -331,8 +331,7 @@ class _HomePageState extends State<HomePage> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'See the tank and include the view '
-                                        'in AI checks.',
+                                        'Live view with AI fish analysis.',
                                         style: AppTheme.caption,
                                       ),
                                     ],
@@ -343,8 +342,8 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
                               onPressed: _openCamera,
-                              icon: const Icon(Symbols.photo_camera, size: 18),
-                              label: const Text('View Tank'),
+                              icon: const Icon(Symbols.videocam, size: 18),
+                              label: const Text('Open live camera'),
                             ),
                           ],
                         ),

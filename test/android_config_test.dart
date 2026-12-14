@@ -27,6 +27,13 @@ void main() {
     expect(xml, contains('android:label="AquaSmart"'));
   });
 
+  test('camera permission is declared for the live preview', () {
+    final xml = manifest();
+
+    expect(xml, contains('android.permission.CAMERA'));
+    expect(xml, contains('android.hardware.camera.any'));
+  });
+
   test('cleartext traffic is disabled', () {
     expect(
       manifest(),
@@ -37,7 +44,8 @@ void main() {
   test('iOS camera usage description is configured', () {
     final plist = File('ios/Runner/Info.plist').readAsStringSync();
     expect(plist, contains('NSCameraUsageDescription'));
-    expect(plist, contains('tank photo'));
+    expect(plist, contains('live tank view'));
+    expect(plist, contains('Analyze fish'));
   });
 
   test('API key storage is excluded from device backups', () {

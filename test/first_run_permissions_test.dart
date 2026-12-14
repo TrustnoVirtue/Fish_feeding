@@ -28,8 +28,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  testWidgets('lists permissions and explains the phone camera',
-      (tester) async {
+  testWidgets('lists permissions and explains the live camera', (tester) async {
     await _pumpSheet(
       tester,
       enabled: () async => false,
@@ -41,7 +40,7 @@ void main() {
     expect(find.text('Tank camera'), findsOneWidget);
     expect(find.text('Background alerts'), findsOneWidget);
     expect(find.text('ON DEMAND'), findsOneWidget);
-    expect(find.textContaining('phone camera'), findsOneWidget);
+    expect(find.textContaining('live camera'), findsOneWidget);
     expect(find.text('NEEDED'), findsOneWidget);
   });
 

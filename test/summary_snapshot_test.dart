@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thesis_app_fish/models/cloud_models.dart';
-import 'package:thesis_app_fish/services/camera_analysis.dart';
+import 'package:thesis_app_fish/models/fish_analysis.dart';
 import 'package:thesis_app_fish/services/summary_snapshot.dart';
 
 void main() {
@@ -66,6 +66,7 @@ void main() {
       expect(prompt, contains('Turbidity: N/A'));
       expect(prompt, contains('Overall: No sensor data yet'));
       expect(prompt, isNot(contains('TEMPERATURE SAMPLES')));
+      expect(prompt, isNot(contains('LAST FISH ANALYSIS')));
     });
 
     test('prompt includes pH, turbidity, targets and no-invention rule', () {
@@ -86,32 +87,27 @@ void main() {
       expect(prompt, contains('TEMPERATURE SAMPLES'));
     });
 
-    test('prompt includes phone-photo indicators without claiming vision', () {
+    test('prompt includes the last fish analysis and its age', () {
       final prompt = SummarySnapshot.build(
         temperatures: temperatures(3),
         ph: SensorReading(value: 7.0, updatedAt: now),
         turbidity: SensorReading(value: 2.0, updatedAt: now),
-        camera: CameraFeatures(
-          width: 640,
-          height: 480,
-          meanBrightness: 90,
-          contrast: 20,
-          sharpness: 5,
-          redMean: 100,
-          greenMean: 120,
-          blueMean: 95,
-          capturedAt: now,
+        fishAnalysis: FishAnalysis(
+          text: 'Two rummy-nose tetras are visible; water looks clear.',
+          analyzedAt: now.subtract(const Duration(minutes: 5)),
+          model: 'gemini-3.5-flash-lite',
         ),
         now: now,
       ).toPrompt();
 
       expect(
         prompt,
-        contains('PHONE PHOTO (visual indicators, NOT object recognition)'),
+        contains('LAST FISH ANALYSIS (from the phone camera, not live)'),
       );
-      expect(prompt, contains('Tank photo 640x480'));
-      expect(prompt, contains('brightness 90/255'));
-      expect(prompt, contains('Never claim to see fish'));
+      expect(prompt, contains('5m ago'));
+      expect(prompt, contains('gemini-3.5-flash-lite'));
+      expect(prompt, contains('Two rummy-nose tetras are visible'));
+      expect(prompt, contains('Do not claim to see the fish live'));
     });
 
     test('marks a stale latest temperature honestly', () {

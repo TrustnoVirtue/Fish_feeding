@@ -1,8 +1,8 @@
 import '../models/cloud_models.dart';
-import 'camera_analysis.dart';
+import '../models/fish_analysis.dart';
 import 'tank_status.dart';
 
-/// Sensor and phone-photo snapshot fed to the AI model.
+/// Sensor and last-camera-analysis snapshot fed to the AI model.
 class SummarySnapshot {
   const SummarySnapshot({
     required this.generatedAt,
@@ -18,7 +18,7 @@ class SummarySnapshot {
     required this.turbidity,
     required this.status,
     required this.temperatureSamples,
-    this.camera,
+    this.fishAnalysis,
   });
 
   static const int maxTemperatureSamples = 12;
@@ -36,7 +36,7 @@ class SummarySnapshot {
   final SensorReading? turbidity;
   final TankStatus status;
   final List<SensorReading> temperatureSamples;
-  final CameraFeatures? camera;
+  final FishAnalysis? fishAnalysis;
 
   static SummarySnapshot build({
     required List<SensorReading> temperatures,
@@ -44,7 +44,7 @@ class SummarySnapshot {
     SensorReading? turbidity,
     double? ratePerHour,
     DateTime? now,
-    CameraFeatures? camera,
+    FishAnalysis? fishAnalysis,
   }) {
     final generated = now ?? DateTime.now();
     final temps = [...temperatures]
@@ -74,7 +74,7 @@ class SummarySnapshot {
       turbidity: turbidity,
       status: status,
       temperatureSamples: _sample(temps, maxTemperatureSamples),
-      camera: camera,
+      fishAnalysis: fishAnalysis,
     );
   }
 
@@ -87,8 +87,8 @@ class SummarySnapshot {
       )
       ..writeln(
         'Write short labelled sections: Overview, Temperature, pH, Turbidity, '
-        'Recommended actions. If phone-photo indicators are present, mention '
-        'them briefly in Overview. Keep the whole answer under 180 words.',
+        'Recommended actions. If a last fish analysis is present, mention it '
+        'briefly in Overview. Keep the whole answer under 180 words.',
       )
       ..writeln()
       ..writeln('COVERAGE')
@@ -118,15 +118,20 @@ class SummarySnapshot {
       )
       ..writeln('Overall: ${status.headline} - ${status.detail}');
 
-    final cameraFrame = camera;
-    if (cameraFrame != null) {
+    final fish = fishAnalysis;
+    if (fish != null) {
+      final age = generatedAt.difference(fish.analyzedAt);
       buffer
         ..writeln()
-        ..writeln('PHONE PHOTO (visual indicators, NOT object recognition)')
-        ..writeln(cameraFrame.describe())
+        ..writeln('LAST FISH ANALYSIS (from the phone camera, not live)')
         ..writeln(
-          'Use these indicators only as hints about water clarity, lighting '
-          'or algae tint. Never claim to see fish or identify objects.',
+          'Analyzed: ${_time(fish.analyzedAt)} (${_age(age)}). '
+          'Model: ${fish.model.isEmpty ? 'N/A' : fish.model}',
+        )
+        ..writeln(fish.text)
+        ..writeln(
+          'Use this only as camera context. Do not claim to see the fish '
+          'live. If the analysis is old, say it may be outdated.',
         );
     }
 
@@ -176,4 +181,12 @@ class SummarySnapshot {
 
   static String _rate(double? value) =>
       value == null ? 'N/A' : '${value.toStringAsFixed(2)} C/hr';
+
+  static String _age(Duration age) {
+    if (age.isNegative) return 'just now';
+    if (age.inMinutes < 1) return '${age.inSeconds}s ago';
+    if (age.inHours < 1) return '${age.inMinutes}m ago';
+    if (age.inDays < 1) return '${age.inHours}h ago';
+    return '${age.inDays}d ago';
+  }
 }

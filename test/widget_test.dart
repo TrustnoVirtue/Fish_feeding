@@ -2,17 +2,17 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thesis_app_fish/ai_summary_sheet.dart';
 import 'package:thesis_app_fish/app_theme.dart';
 import 'package:thesis_app_fish/models/cloud_models.dart';
+import 'package:thesis_app_fish/models/fish_analysis.dart';
 import 'package:thesis_app_fish/services/ai_summary_service.dart';
 import 'package:thesis_app_fish/services/api_key_store.dart';
 import 'package:thesis_app_fish/services/app_preferences.dart';
-import 'package:thesis_app_fish/services/camera_analysis.dart';
+import 'package:thesis_app_fish/services/fish_analysis_service.dart';
 import 'package:thesis_app_fish/services/gemini_service.dart';
-import 'package:thesis_app_fish/services/phone_camera_service.dart';
+import 'package:thesis_app_fish/services/live_camera_service.dart';
 import 'package:thesis_app_fish/settings_page.dart';
 import 'package:thesis_app_fish/services/tank_status.dart';
 import 'package:thesis_app_fish/tank_camera_page.dart';
@@ -32,16 +32,95 @@ class _MemoryKeyStore implements ApiKeyStore {
   Future<void> deleteGeminiKey() async => key = null;
 }
 
-class _FakePhoneCameraService extends PhoneCameraService {
-  _FakePhoneCameraService({required this.bytes, required this.features});
-
-  final Uint8List bytes;
-  final CameraFeatures features;
+class _FakeLiveCamera implements LiveCamera {
+  bool _ready = false;
+  int captures = 0;
+  bool disposed = false;
 
   @override
-  Future<PhoneCameraSnapshot?> capture() async {
-    return PhoneCameraSnapshot(bytes: bytes, features: features);
+  Future<void> initialize() async => _ready = true;
+
+  @override
+  bool get isReady => _ready;
+
+  @override
+  double get previewAspectRatio => 4 / 3;
+
+  @override
+  Widget buildPreview() => const ColoredBox(color: Colors.black);
+
+  @override
+  Future<CameraFrame> capture() async {
+    captures++;
+    return CameraFrame(bytes: Uint8List.fromList([1, 2, 3, 4]));
   }
+
+  @override
+  Future<void> pausePreview() async {}
+
+  @override
+  Future<void> resumePreview() async {}
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+class _FakeFishAnalyzer implements FishAnalyzer {
+  _FakeFishAnalyzer({this.hasGeminiKey = true, this.result, this.error});
+
+  bool hasGeminiKey;
+  FishAnalysis? result;
+  Object? error;
+  int calls = 0;
+
+  @override
+  Future<bool> hasKey() async => hasGeminiKey;
+
+  @override
+  Future<FishAnalysis> analyze(
+    Uint8List frame, {
+    required String model,
+    String mimeType = 'image/jpeg',
+    DateTime? now,
+  }) async {
+    calls++;
+    final failure = error;
+    if (failure != null) throw failure;
+    return result ??
+        FishAnalysis(
+          text: 'Two fish visible.',
+          analyzedAt: now ?? DateTime.now(),
+          model: model,
+        );
+  }
+
+  @override
+  void dispose() {}
+}
+
+Future<void> _pumpCamera(
+  WidgetTester tester,
+  _FakeLiveCamera camera,
+  _FakeFishAnalyzer analyzer,
+) async {
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.theme,
+      home: TankCameraPage(
+        camera: camera,
+        analyzer: analyzer,
+        modelLoader: () async => 'gemini-test',
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
 }
 
 void main() {
@@ -121,69 +200,80 @@ void main() {
     expect(find.text('tankUid123'), findsOneWidget);
   });
 
-  testWidgets('camera page invites a phone photo', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.theme,
-        home: const TankCameraPage(),
-      ),
-    );
-    await tester.pump();
+  testWidgets('camera page starts a live preview', (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer();
+    await _pumpCamera(tester, camera, analyzer);
 
-    expect(find.text('Take a tank photo'), findsOneWidget);
-    expect(find.text('Open camera'), findsOneWidget);
+    expect(camera.isReady, isTrue);
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.text('Analyze fish'), findsOneWidget);
+    expect(
+      find.text('Point at the fish, then tap Analyze fish.'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('camera page shows a photo and AI indicators', (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-    final image = img.Image(width: 24, height: 18);
-    for (var y = 0; y < 18; y++) {
-      for (var x = 0; x < 24; x++) {
-        image.setPixelRgb(x, y, 20, 120, 90);
-      }
-    }
-    final bytes = Uint8List.fromList(img.encodePng(image));
-    final features = CameraFeatures(
-      width: 24,
-      height: 18,
-      meanBrightness: 100,
-      contrast: 30,
-      sharpness: 12,
-      redMean: 20,
-      greenMean: 120,
-      blueMean: 90,
-      capturedAt: DateTime.now(),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.theme,
-        home: TankCameraPage(
-          cameraService: _FakePhoneCameraService(
-            bytes: bytes,
-            features: features,
-          ),
-        ),
+  testWidgets('analyze fish shows and saves the Gemini result', (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzedAt = DateTime(2026, 12, 14, 10, 0);
+    final analyzer = _FakeFishAnalyzer(
+      result: FishAnalysis(
+        text: 'Two rummy-nose tetras are visible; the water looks clear.',
+        analyzedAt: analyzedAt,
+        model: 'gemini-test',
       ),
     );
-    await tester.pump();
+    await _pumpCamera(tester, camera, analyzer);
 
-    await tester.tap(find.text('Open camera'));
+    await tester.tap(find.text('Analyze fish'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.byType(Image), findsOneWidget);
-    expect(find.text('What the AI sees'), findsOneWidget);
-    expect(find.text('INDICATORS'), findsOneWidget);
+    expect(camera.captures, 1);
+    expect(analyzer.calls, 1);
+    expect(
+      find.textContaining('Two rummy-nose tetras'),
+      findsOneWidget,
+    );
+    expect(find.text('GEMINI'), findsOneWidget);
 
-    final saved = await AppPreferences.lastCameraFeatures();
+    final saved = await AppPreferences.lastFishAnalysis();
     expect(saved, isNotNull);
-    expect(saved!.width, 24);
+    expect(saved!.text, contains('Two rummy-nose tetras'));
+    expect(saved.model, 'gemini-test');
+  });
+
+  testWidgets('camera page points to Settings without a Gemini key',
+      (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer(hasGeminiKey: false);
+    await _pumpCamera(tester, camera, analyzer);
+
+    expect(find.text('Add Gemini key to analyze'), findsOneWidget);
+    expect(
+      find.textContaining('Fish analysis uses Gemini multimodal'),
+      findsOneWidget,
+    );
+    expect(find.text('Settings'), findsOneWidget);
+  });
+
+  testWidgets('camera page reports an analysis failure', (tester) async {
+    final camera = _FakeLiveCamera();
+    final analyzer = _FakeFishAnalyzer(
+      error: const GeminiException(
+        GeminiErrorKind.network,
+        'No internet connection.',
+      ),
+    );
+    await _pumpCamera(tester, camera, analyzer);
+
+    await tester.tap(find.text('Analyze fish'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(camera.captures, 1);
+    expect(find.text('No internet connection.'), findsOneWidget);
   });
 
   testWidgets('AI orb is tappable and labelled', (tester) async {

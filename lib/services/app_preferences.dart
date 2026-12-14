@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'camera_analysis.dart';
+import '../models/fish_analysis.dart';
 
 /// Small persisted settings shared by the UI, notification timer and
 /// background worker.
@@ -14,7 +14,7 @@ class AppPreferences {
   static const String _lastBackgroundStateKey = 'background_last_state';
   static const String _lastBackgroundNotifiedKey =
       'background_last_notified_at';
-  static const String _lastCameraFeaturesKey = 'last_camera_features';
+  static const String _lastFishAnalysisKey = 'last_fish_analysis';
   static const String _aiProviderKey = 'ai_provider';
   static const String _geminiModelKey = 'gemini_model';
   static const String _permissionOnboardingKey = 'permissions_onboarding_seen';
@@ -106,22 +106,22 @@ class AppPreferences {
     await prefs.remove(_lastBackgroundNotifiedKey);
   }
 
-  static Future<CameraFeatures?> lastCameraFeatures() async {
+  static Future<FishAnalysis?> lastFishAnalysis() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_lastCameraFeaturesKey);
+    final raw = prefs.getString(_lastFishAnalysisKey);
     if (raw == null) return null;
     try {
-      return CameraFeatures.fromJson(jsonDecode(raw));
+      return FishAnalysis.fromJson(jsonDecode(raw));
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> setLastCameraFeatures(CameraFeatures features) async {
+  static Future<void> setLastFishAnalysis(FishAnalysis analysis) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _lastCameraFeaturesKey,
-      jsonEncode(features.toJson()),
+      _lastFishAnalysisKey,
+      jsonEncode(analysis.toJson()),
     );
   }
 }

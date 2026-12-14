@@ -25,7 +25,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>AquaSmart opens the camera only when you take a tank photo.</string>
+	<string>AquaSmart uses the camera for a live tank view and sends one frame to Gemini only when you tap Analyze fish.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

@@ -1,20 +1,20 @@
 import '../models/cloud_models.dart';
+import '../models/fish_analysis.dart';
 import 'app_preferences.dart';
-import 'camera_analysis.dart';
 import 'rtdb_service.dart';
 import 'summary_snapshot.dart';
 
-/// Collects the live sensor and last photo data used by the AI orb/notifications.
+/// Collects the live sensor and last fish-analysis data used by the AI
+/// orb/notifications.
 class SummaryDataCollector {
   SummaryDataCollector({
     RtdbService? rtdb,
-    Future<CameraFeatures?> Function()? lastCameraFeatures,
+    Future<FishAnalysis?> Function()? lastFishAnalysis,
   })  : _rtdb = rtdb ?? RtdbService(),
-        _lastCameraFeatures =
-            lastCameraFeatures ?? AppPreferences.lastCameraFeatures;
+        _lastFishAnalysis = lastFishAnalysis ?? AppPreferences.lastFishAnalysis;
 
   final RtdbService _rtdb;
-  final Future<CameraFeatures?> Function() _lastCameraFeatures;
+  final Future<FishAnalysis?> Function() _lastFishAnalysis;
 
   Future<SummarySnapshot> collect(String uid) async {
     final history = await _read(
@@ -38,7 +38,7 @@ class SummaryDataCollector {
       temperatures.add(currentTemp);
     }
 
-    final camera = await _read(_lastCameraFeatures);
+    final fish = await _read(_lastFishAnalysis);
 
     return SummarySnapshot.build(
       temperatures: temperatures,
@@ -46,7 +46,7 @@ class SummaryDataCollector {
       turbidity: turbidity,
       ratePerHour: RtdbService.ratePerHour(temperatures),
       now: DateTime.now(),
-      camera: camera,
+      fishAnalysis: fish,
     );
   }
 
